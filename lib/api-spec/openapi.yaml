@@ -24,6 +24,94 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /dlc/catalog:
+    get:
+      operationId: getDlcCatalog
+      tags: [dlc]
+      summary: List retro systems and sound packs
+      responses:
+        "200":
+          description: The published system and sound-pack catalog
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DlcCatalog"
+  /dlc/entitlements:
+    get:
+      operationId: getDlcEntitlements
+      tags: [dlc]
+      summary: Restore the signed-in user's purchases
+      responses:
+        "200":
+          description: Systems and packs owned by the signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DlcEntitlements"
+        "401":
+          description: Sign in is required
+  /dlc/overview:
+    get:
+      operationId: getDlcOverview
+      tags: [dlc]
+      summary: Summarize the user's retro collection
+      responses:
+        "200":
+          description: Collection counts for the signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DlcOverview"
+        "401":
+          description: Sign in is required
+  /dlc/checkout:
+    post:
+      operationId: createDlcCheckout
+      tags: [dlc]
+      summary: Start checkout for a system or sound pack
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DlcCheckoutInput"
+      responses:
+        "200":
+          description: Stripe-hosted checkout session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutSession"
+        "400":
+          description: Invalid product
+        "401":
+          description: Sign in is required
+        "409":
+          description: The product is already owned
+        "503":
+          description: The Stripe product has not been provisioned
+  /checkout/confirm:
+    post:
+      operationId: confirmDlcCheckout
+      tags: [dlc]
+      summary: Verify a completed checkout and restore access
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckoutConfirmation"
+      responses:
+        "200":
+          description: Verified purchase and refreshed entitlements
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutConfirmed"
+        "400":
+          description: Invalid or unpaid checkout
+        "401":
+          description: Sign in is required
 components:
   schemas:
     HealthStatus:
@@ -33,4 +121,121 @@ components:
           type: string
       required:
         - status
+    RetroSystemProduct:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        manufacturer:
+          type: string
+        chipsets:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+        priceCents:
+          type: integer
+        baseIncluded:
+          type: boolean
+        soundPackId:
+          type: string
+      required: [id, name, manufacturer, chipsets, description, priceCents, baseIncluded, soundPackId]
+    SoundPackProduct:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        game:
+          type: string
+        systemId:
+          type: ["string", "null"]
+        systemName:
+          type: ["string", "null"]
+        priceCents:
+          type: ["integer", "null"]
+        freeForNewUsers:
+          type: boolean
+        itemCount:
+          type: integer
+      required: [id, name, description, game, systemId, systemName, priceCents, freeForNewUsers, itemCount]
+    DlcCatalog:
+      type: object
+      properties:
+        systems:
+          type: array
+          items:
+            $ref: "#/components/schemas/RetroSystemProduct"
+        packs:
+          type: array
+          items:
+            $ref: "#/components/schemas/SoundPackProduct"
+      required: [systems, packs]
+    DlcEntitlements:
+      type: object
+      properties:
+        userId:
+          type: string
+        systemIds:
+          type: array
+          items:
+            type: string
+        packIds:
+          type: array
+          items:
+            type: string
+      required: [userId, systemIds, packIds]
+    DlcOverview:
+      type: object
+      properties:
+        systemCount:
+          type: integer
+        ownedSystemCount:
+          type: integer
+        packCount:
+          type: integer
+        ownedPackCount:
+          type: integer
+      required: [systemCount, ownedSystemCount, packCount, ownedPackCount]
+    DlcCheckoutInput:
+      type: object
+      properties:
+        productType:
+          type: string
+          enum: [system, sound_pack]
+        productId:
+          type: string
+      required: [productType, productId]
+    CheckoutSession:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+      required: [url]
+    CheckoutConfirmation:
+      type: object
+      properties:
+        sessionId:
+          type: string
+      required: [sessionId]
+    CheckoutConfirmed:
+      type: object
+      properties:
+        verified:
+          type: boolean
+        productId:
+          type: string
+        productType:
+          type: string
+          enum: [system, sound_pack]
+        entitlements:
+          $ref: "#/components/schemas/DlcEntitlements"
+      required: [verified, productId, productType, entitlements]
 

@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Ghettochip Studio"
+description = "A retro sound studio for composing, processing, and previewing authentic console-chip audio, with paid system modules, original sound packs, and a KaiOS-friendly feature-phone version."
+version = "1.0.0"
+id = "artifacts/ghettochip-studio"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18749
+
+[services.development]
+run = "pnpm --filter @workspace/ghettochip-studio run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/ghettochip-studio", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/ghettochip-studio/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18749"
+BASE_PATH = "/"
