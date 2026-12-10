@@ -1,7 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db } from "@workspace/db";
-import * as dbWorkspace from "@workspace/db";
-const dlcEntitlementsTable = (dbWorkspace as Record<string, unknown>).dlcEntitlementsTable ?? Object.values(dbWorkspace).find((v) => v && typeof v === "object" && Symbol.for("drizzle:Name") in (v as Record<symbol, unknown>));
+import { db, dlcEntitlementsTable } from "@workspace/db";
 import { GetDlcEntitlementsResponse } from "@workspace/api-zod";
 import { freeSoundPackIds } from "./dlc-catalog";
 
