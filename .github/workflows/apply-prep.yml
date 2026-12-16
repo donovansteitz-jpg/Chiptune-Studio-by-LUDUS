@@ -26,6 +26,15 @@ jobs:
       - name: Extract archive
         run: tar -xJf /tmp/prep.tar.xz
 
+      - name: Drop workflow file from commit
+        run: rm -f .github/workflows/release-desktop.yml
+
+      - name: Restore app icon
+        run: |
+          mkdir -p artifacts/ghettochip-studio/desktop/build
+          cat .github/desktop-prep/icon.b64.00 .github/desktop-prep/icon.b64.01 | base64 -d > artifacts/ghettochip-studio/desktop/build/icon.png
+          test "$(git hash-object artifacts/ghettochip-studio/desktop/build/icon.png)" = "5f0edad8d905265d880847eefcf4db404683150c"
+
       - name: Apply code patch
         run: git apply --whitespace=nowarn changes.patch
 
@@ -39,7 +48,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git rm -r -q .github/desktop-prep .github/workflows/apply-prep.yml
+          git rm -r -q .github/desktop-prep
 
       - name: Commit changes
         run: git commit -m "Rebrand to Chiptune, add settings easter egg and offline desktop app"
