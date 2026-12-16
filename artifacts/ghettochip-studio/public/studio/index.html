@@ -3,6 +3,7 @@
     <head>
         <meta charset="UTF-8" />
         <base href="/" />
+        <meta name="ghettochip-api-base" content="" />
         <link rel="icon" href="data:," />
         <meta
             name="viewport"
@@ -1583,11 +1584,7 @@
                         </svg>
                         DLC PACKS
                     </button>
-                    <div class="account-chip" id="account-chip">
-                        <button class="btn" id="btn-account" title="Sign in to restore purchases">ACCOUNT</button>
-                        <span class="account-state" id="account-state">SIGN IN TO RESTORE</span>
-                    </div>
-                    <button class="btn" id="btn-published-beats" style="display:none" title="Manage your published links">PUBLISHED LINKS</button>
+                    <button class="btn" id="btn-published-beats" title="Your public links on this browser">PUBLISHED LINKS</button>
                     <button class="btn btn-glitch" id="btn-open-glitch">
                         <svg class="v-icon" viewBox="0 0 24 24">
                             <path
@@ -2502,9 +2499,18 @@
             // reach a generic oscillator fallback and become silently misvoiced.
             validateProceduralPatchCatalog();
 
+            // The API can be hosted on another origin. Deployers set the meta
+            // value; an empty value keeps the same-origin default.
+            const API_BASE = String(
+                document.querySelector("meta[name=ghettochip-api-base]")?.content || "",
+            )
+                .trim()
+                .replace(/\/$/, "");
+            const apiUrl = (path) => `${API_BASE}${path}`;
+
             async function hydrateDlcCatalog() {
                 try {
-                    const response = await fetch("/api/dlc/catalog");
+                    const response = await fetch(apiUrl("/api/dlc/catalog"));
                     if (!response.ok) throw new Error("Catalog is unavailable.");
                     const serverPacks = await response.json();
                     const byId = new Map(
@@ -2796,11 +2802,8 @@
             let pendingPattern = null;
             let selectedTrigger = { trackId: null, step: null };
             let clipboard = null;
-            let clerk = null;
-            let authenticatedUser = null;
-            let accountServiceState = "loading";
-            let dlcEntitlements = new Set();
             let publicBeat = null;
+            const PUBLISHED_LINKS_KEY = "ghettochip_published_links";
 
             function serializeCustomSamples() {
                 return Object.fromEntries(
@@ -2846,48 +2849,46 @@
                 );
             }
 
-            function updateAccountUi() {
-                const chip = document.getElementById("account-chip");
-                const button = document.getElementById("btn-account");
-                const label = document.getElementById("account-state");
-                const publishedButton = document.getElementById("btn-published-beats");
-                const signedIn = Boolean(authenticatedUser);
-                const offline = accountServiceState === "unavailable";
-                chip.classList.toggle("signed-in", signedIn);
-                chip.style.display = offline && !signedIn ? "none" : "";
-                button.innerText = signedIn ? "SIGN OUT" : "ACCOUNT";
-                publishedButton.style.display = signedIn ? "" : "none";
-                label.innerText = signedIn
-                    ? `RESTORE READY · ${dlcEntitlements.size} PACK${dlcEntitlements.size === 1 ? "" : "S"}`
-                    : offline
-                      ? "LOCAL MODE · NO ACCOUNT NEEDED"
-                      : "SIGN IN TO RESTORE";
+            function readPublishedLinks() {
+                try {
+                    const raw = localStorage.getItem(PUBLISHED_LINKS_KEY);
+                    const parsed = raw ? JSON.parse(raw) : [];
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch (_error) {
+                    return [];
+                }
             }
 
-            function applyEntitlements(packIds) {
-                dlcEntitlements = new Set(packIds || []);
+            function writePublishedLinks(links) {
+                try {
+                    localStorage.setItem(PUBLISHED_LINKS_KEY, JSON.stringify(links));
+                } catch (_error) {
+                    // Blocked or full storage must not stop publishing.
+                }
+            }
+
+            function rememberPublishedLink(entry) {
+                const links = readPublishedLinks().filter(
+                    (item) => item.slug !== entry.slug,
+                );
+                links.unshift(entry);
+                writePublishedLinks(links.slice(0, 50));
+            }
+
+            function forgetPublishedLink(slug) {
+                writePublishedLinks(
+                    readPublishedLinks().filter((item) => item.slug !== slug),
+                );
+            }
+
+            function unlockAllDlc() {
                 dlcSoundPacks.forEach((pack) => {
-                    pack.unlocked = dlcEntitlements.has(pack.id);
+                    pack.unlocked = true;
                 });
-                updateAccountUi();
                 renderLibraryKit();
                 if (document.getElementById("dlc-modal").classList.contains("open")) {
                     renderDlcMarketplace();
                 }
-            }
-
-            async function restoreDlcPurchases() {
-                if (!authenticatedUser) {
-                    applyEntitlements([]);
-                    return;
-                }
-                const response = await fetch("/api/entitlements", {
-                    credentials: "same-origin",
-                });
-                if (!response.ok) throw new Error("Could not restore purchases.");
-                const payload = await response.json();
-                applyEntitlements(payload.packIds);
-                setWorkflowStatus("DLC PURCHASES RESTORED");
             }
 
             function formatPublishedDate(value) {
@@ -2953,13 +2954,7 @@
             }
 
             async function loadPublishedBeats() {
-                if (!authenticatedUser) return;
-                const response = await fetch("/api/beats", {
-                    credentials: "same-origin",
-                });
-                const payload = await response.json();
-                if (!response.ok) throw new Error(payload.error || "Unable to load published beats.");
-                renderPublishedBeats(payload.beats || []);
+                renderPublishedBeats(readPublishedLinks());
             }
 
             async function unpublishPublishedBeat(beat, card) {
@@ -2969,12 +2964,18 @@
                 const button = card.querySelector(".published-beat-actions button:last-child");
                 button.disabled = true;
                 try {
-                    const response = await fetch(`/api/beats/${encodeURIComponent(beat.slug)}`, {
-                        method: "DELETE",
-                        credentials: "same-origin",
-                    });
+                    const response = await fetch(
+                        apiUrl(`/api/beats/${encodeURIComponent(beat.slug)}`),
+                        {
+                            method: "DELETE",
+                            headers: {
+                                "x-beat-token": beat.manageToken || "",
+                            },
+                        },
+                    );
                     const payload = await response.json();
                     if (!response.ok) throw new Error(payload.error || "Unable to unpublish beat.");
+                    forgetPublishedLink(beat.slug);
                     card.remove();
                     if (!document.querySelector(".published-beat-card")) {
                         renderPublishedBeats([]);
@@ -2987,10 +2988,6 @@
             }
 
             async function openPublishedBeats() {
-                if (!authenticatedUser) {
-                    clerk?.openSignIn();
-                    return;
-                }
                 const list = document.getElementById("published-beats-list");
                 list.innerHTML = '<p class="chain-help">LOADING PUBLISHED BEATS…</p>';
                 document.getElementById("published-beats-modal").classList.add("open");
@@ -3004,90 +3001,6 @@
                     list.appendChild(message);
                 }
             }
-
-            async function initializeAccount() {
-                try {
-                    const configResponse = await fetch("/api/config");
-                    if (!configResponse.ok) {
-                        throw new Error("Account service unavailable.");
-                    }
-                    const config = await configResponse.json();
-                    if (!config.clerkPublishableKey) {
-                        throw new Error("Account service is not configured.");
-                    }
-                    await new Promise((resolve, reject) => {
-                        const script = document.createElement("script");
-                        script.src =
-                            "https://cdn.jsdelivr.net/npm/@clerk/clerk-js@5/dist/clerk.browser.js";
-                        script.async = true;
-                        script.crossOrigin = "anonymous";
-                        script.dataset.clerkPublishableKey =
-                            config.clerkPublishableKey;
-                        if (config.clerkProxyUrl) {
-                            script.dataset.clerkProxyUrl =
-                                config.clerkProxyUrl;
-                        }
-                        script.onload = resolve;
-                        script.onerror = () =>
-                            reject(new Error("Account service failed to load."));
-                        document.head.appendChild(script);
-                    });
-                    clerk = window.Clerk;
-                    if (!clerk) throw new Error("Account service unavailable.");
-                    await clerk.load();
-                    accountServiceState = "online";
-                    authenticatedUser = clerk.user || null;
-                    updateAccountUi();
-                    if (authenticatedUser) await restoreDlcPurchases();
-                    clerk.addListener(({ user }) => {
-                        authenticatedUser = user || null;
-                        if (!authenticatedUser) {
-                            document.getElementById("published-beats-modal").classList.remove("open");
-                        }
-                        updateAccountUi();
-                        restoreDlcPurchases().catch((error) => {
-                            console.warn("DLC entitlement restore failed:", error);
-                        });
-                    });
-
-                    const checkout = new URLSearchParams(window.location.search);
-                    if (checkout.get("checkout") === "success" && checkout.get("session_id")) {
-                        const response = await fetch("/api/checkout/confirm", {
-                            method: "POST",
-                            credentials: "same-origin",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ sessionId: checkout.get("session_id") }),
-                        });
-                        if (!response.ok) throw new Error("Purchase verification is pending.");
-                        await restoreDlcPurchases();
-                        window.history.replaceState({}, "", window.location.pathname);
-                        alert("Purchase verified. Your DLC is now restored to this account.");
-                    } else if (checkout.get("checkout") === "cancelled") {
-                        window.history.replaceState({}, "", window.location.pathname);
-                        setWorkflowStatus("CHECKOUT CANCELLED");
-                    }
-                } catch (error) {
-                    accountServiceState = "unavailable";
-                    console.warn("Account initialization failed:", error);
-                    updateAccountUi();
-                }
-            }
-
-            document.getElementById("btn-account").onclick = () => {
-                if (!clerk) {
-                    setWorkflowStatus(
-                        accountServiceState === "unavailable"
-                            ? "LOCAL MODE · NO ACCOUNT NEEDED"
-                            : "ACCOUNT SERVICE LOADING",
-                    );
-                    return;
-                }
-                if (authenticatedUser) {
-                    clerk.signOut({ redirectUrl: window.location.pathname });
-                } else {
-                    clerk.openSignIn();
-                }
-            };
 
             function cloneData(value) {
                 return value == null
@@ -3273,11 +3186,6 @@
                     alert("Load or remix a starter beat before publishing.");
                     return;
                 }
-                if (!authenticatedUser) {
-                    clerk?.openSignIn();
-                    setWorkflowStatus("SIGN IN TO PUBLISH");
-                    return;
-                }
                 const imported = hasImportedAudio();
                 document.getElementById("publish-title").value =
                     state.projectName || "Untitled Beat";
@@ -3312,9 +3220,9 @@
                 const button = document.getElementById("btn-confirm-publish");
                 button.disabled = true;
                 try {
-                    const response = await fetch("/api/beats", {
+                    const response = await fetch(apiUrl("/api/beats"), {
                         method: "POST",
-                        credentials: "same-origin",
+                        credentials: "include",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             ...source,
@@ -3342,6 +3250,18 @@
                         );
                     }
                     const url = new URL(payload.url, window.location.origin).href;
+                    rememberPublishedLink({
+                        slug: payload.slug,
+                        manageToken: payload.manageToken,
+                        title: document.getElementById("publish-title").value || "Untitled Beat",
+                        creator_label:
+                            document.getElementById("publish-creator").value ||
+                            "G-CHIP PRODUCER",
+                        challenge_prompt:
+                            document.getElementById("publish-challenge").value || null,
+                        includes_imported_audio: includeImportedAudio,
+                        created_at: new Date().toISOString(),
+                    });
                     document.getElementById("publish-url").value = url;
                     document.getElementById("publish-result").style.display = "block";
                     localStorage.setItem(
@@ -3400,7 +3320,7 @@
             async function loadPublicBeat() {
                 const match = window.location.pathname.match(/^\/beat\/([^/]+)$/);
                 if (!match) return;
-                const response = await fetch(`/api/beats/${encodeURIComponent(match[1])}`);
+                const response = await fetch(apiUrl(`/api/beats/${encodeURIComponent(match[1])}`));
                 const payload = await response.json();
                 if (!response.ok) throw new Error(payload.error || "Published beat unavailable.");
                 publicBeat = payload.beat;
@@ -3493,7 +3413,7 @@
                     has_challenge: Boolean(publicBeat.challenge_prompt),
                 });
                 publicBeat = null;
-                window.history.replaceState({}, "", "/");
+                window.history.replaceState({}, "", "/studio/");
                 applyProjectToUi();
                 setWorkflowStatus(`REMIX READY · SOURCE: ${state.sourceTitle.toUpperCase()}`);
             }
@@ -5329,7 +5249,7 @@
 
                 dlcSoundPacks.forEach((pack) => {
                     let card = document.createElement("div");
-                    card.className = `lib-card ${pack.unlocked ? "" : "locked"}`;
+                    card.className = "lib-card";
 
                     let itemsHtml = pack.items
                         .map(
@@ -5340,7 +5260,7 @@
                         <div style="font-size:8px; color:var(--text-muted);">${it.desc}</div>
                     </div>
                     <div style="display:flex; gap:2px;">
-                        ${pack.unlocked ? `<button class="btn" style="font-size:7px; padding:2px 5px;" onclick="previewDlcItem('${it.id}')">TEST</button><button class="btn" style="font-size:7px; padding:2px 5px; background:var(--accent-cyan); color:white;" onclick="addDlcItemToChannel('${it.id}', '${it.name}')">+ ADD</button>` : '<span style="font-size:7px; color:var(--text-muted); font-weight:bold;">LOCKED</span>'}
+                        <button class="btn" style="font-size:7px; padding:2px 5px;" onclick="previewDlcItem('${it.id}')">TEST</button><button class="btn" style="font-size:7px; padding:2px 5px; background:var(--accent-cyan); color:white;" onclick="addDlcItemToChannel('${it.id}', '${it.name}')">+ ADD</button>
                     </div>
                 </div>
             `,
@@ -5354,7 +5274,7 @@
                 </div>
                 <div class="lib-desc">Style: <b>${pack.game}</b> — ${pack.desc}</div>
                 <div style="margin-top:4px;">${itemsHtml}</div>
-                ${!pack.unlocked ? `<button class="btn" style="margin-top:6px; background:var(--accent-pink); color:white; font-size:9px; width:100%; justify-content:center;" onclick="unlockDlcPack('${pack.id}')">${pack.price === "FREE DLC" ? "SIGN IN TO CLAIM FREE DLC" : `BUY ${pack.price} · SECURE CHECKOUT`}</button>` : '<div style="margin-top:6px; font-size:8px; color:var(--accent-green); font-weight:bold; text-align:center;">✓ VERIFIED & RESTORED</div>'}
+                <div style="margin-top:6px; font-size:8px; color:var(--accent-green); font-weight:bold; text-align:center;">✓ INCLUDED · READY TO USE</div>
             `;
                     grid.appendChild(card);
                 });
@@ -5366,13 +5286,6 @@
             };
 
             window.addDlcItemToChannel = (id, name) => {
-                const pack = dlcSoundPacks.find((candidate) =>
-                    candidate.items.some((item) => item.id === id),
-                );
-                if (!pack?.unlocked) {
-                    alert("This DLC is locked. Sign in to restore or purchase it.");
-                    return;
-                }
                 let customId = id + "_" + Date.now();
                 let randomColor =
                     "#" + Math.floor(Math.random() * 16777215).toString(16);
@@ -5401,34 +5314,6 @@
                 alert(
                     `Successfully added DLC sound "${name}" to your rack channels!`,
                 );
-            };
-
-            window.unlockDlcPack = async (packId) => {
-                const pack = dlcSoundPacks.find((candidate) => candidate.id === packId);
-                if (!pack) return;
-                if (!authenticatedUser || !clerk) {
-                    clerk?.openSignIn();
-                    return;
-                }
-                if (pack.price === "FREE DLC") {
-                    await restoreDlcPurchases();
-                    return;
-                }
-                try {
-                    const response = await fetch("/api/dlc/checkout", {
-                        method: "POST",
-                        credentials: "same-origin",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ packId }),
-                    });
-                    const payload = await response.json();
-                    if (!response.ok || !payload.url) {
-                        throw new Error(payload.error || "Checkout unavailable.");
-                    }
-                    window.location.assign(payload.url);
-                } catch (error) {
-                    alert(error.message || "Unable to start secure checkout.");
-                }
             };
 
             // --- UI RENDERING & INDICATORS ---
@@ -7296,11 +7181,11 @@
             applyRunnersSetting();
             renderFirstRunGuide();
             updateDawIdentity();
-            initializeAccount();
+            unlockAllDlc();
             loadPublicBeat().catch((error) => {
                 console.error(error);
                 alert(error.message);
-                window.history.replaceState({}, "", "/");
+                window.history.replaceState({}, "", "/studio/");
             });
             document.addEventListener(
                 "pointermove",
