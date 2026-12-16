@@ -32,7 +32,7 @@ jobs:
       - name: Restore app icon
         run: |
           mkdir -p artifacts/ghettochip-studio/desktop/build
-          cat .github/desktop-prep/icon.b64.00 .github/desktop-prep/icon.b64.01 | base64 -d > artifacts/ghettochip-studio/desktop/build/icon.png
+          cat .github/desktop-prep/icon.b64.00 .github/desktop-prep/icon.b64.01 .github/desktop-prep/icon.b64.02 .github/desktop-prep/icon.b64.03 > artifacts/ghettochip-studio/desktop/build/icon.png
           test "$(git hash-object artifacts/ghettochip-studio/desktop/build/icon.png)" = "5f0edad8d905265d880847eefcf4db404683150c"
 
       - name: Apply code patch
