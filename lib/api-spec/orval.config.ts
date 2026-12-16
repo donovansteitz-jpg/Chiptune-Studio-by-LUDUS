@@ -30,6 +30,10 @@ export default defineConfig({
       clean: true,
       prettier: true,
       override: {
+        query: {
+          // The workspace runs TanStack Query v5.
+          version: 5,
+        },
         fetch: {
           includeHttpResponseReturnType: false,
         },

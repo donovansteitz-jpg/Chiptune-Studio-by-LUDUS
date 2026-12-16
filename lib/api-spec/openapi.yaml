@@ -2,14 +2,20 @@ openapi: 3.1.0
 info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
-  version: 0.1.0
-  description: API specification
+  version: 0.2.0
+  description: >-
+    Public catalog and beat sharing for Ghettochip Studio. There are no accounts
+    and no payments: every system and sound pack is included.
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: catalog
+    description: Systems and sound packs
+  - name: share
+    description: Published beat links
 paths:
   /healthz:
     get:
@@ -27,8 +33,9 @@ paths:
   /dlc/catalog:
     get:
       operationId: getDlcCatalog
-      tags: [dlc]
+      tags: [catalog]
       summary: List retro systems and sound packs
+      description: Every item in the list is included and free to use.
       responses:
         "200":
           description: The published system and sound-pack catalog
@@ -36,82 +43,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/DlcCatalog"
-  /dlc/entitlements:
-    get:
-      operationId: getDlcEntitlements
-      tags: [dlc]
-      summary: Restore the signed-in user's purchases
-      responses:
-        "200":
-          description: Systems and packs owned by the signed-in user
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DlcEntitlements"
-        "401":
-          description: Sign in is required
-  /dlc/overview:
-    get:
-      operationId: getDlcOverview
-      tags: [dlc]
-      summary: Summarize the user's retro collection
-      responses:
-        "200":
-          description: Collection counts for the signed-in user
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/DlcOverview"
-        "401":
-          description: Sign in is required
-  /dlc/checkout:
+  /beats:
     post:
-      operationId: createDlcCheckout
-      tags: [dlc]
-      summary: Start checkout for a system or sound pack
+      operationId: publishBeat
+      tags: [share]
+      summary: Publish a beat and get a public link
+      description: >-
+        Accepts a studio project. The response carries a manage token that the
+        publisher keeps to remove the link later.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DlcCheckoutInput"
+              $ref: "#/components/schemas/BeatPublishInput"
       responses:
-        "200":
-          description: Stripe-hosted checkout session
+        "201":
+          description: The new link and its manage token
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CheckoutSession"
+                $ref: "#/components/schemas/BeatPublished"
         "400":
-          description: Invalid product
-        "401":
-          description: Sign in is required
-        "409":
-          description: The product is already owned
-        "503":
-          description: The Stripe product has not been provisioned
-  /checkout/confirm:
-    post:
-      operationId: confirmDlcCheckout
-      tags: [dlc]
-      summary: Verify a completed checkout and restore access
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CheckoutConfirmation"
+          description: The beat is incomplete or too large
+        "429":
+          description: Too many new links from this address
+  /beats/{slug}:
+    get:
+      operationId: getBeat
+      tags: [share]
+      summary: Read one published beat
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         "200":
-          description: Verified purchase and refreshed entitlements
+          description: The beat and its remix lineage
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/CheckoutConfirmed"
-        "400":
-          description: Invalid or unpaid checkout
-        "401":
-          description: Sign in is required
+                $ref: "#/components/schemas/BeatResponse"
+        "404":
+          description: No such link
+    delete:
+      operationId: deleteBeat
+      tags: [share]
+      summary: Remove a published beat
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-beat-token
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The link is removed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteBeatResult"
+        "403":
+          description: The manage token does not match
+        "404":
+          description: No such link
 components:
   schemas:
     HealthStatus:
@@ -155,11 +157,11 @@ components:
         game:
           type: string
         systemId:
-          type: ["string", "null"]
+          type: [string, "null"]
         systemName:
-          type: ["string", "null"]
+          type: [string, "null"]
         priceCents:
-          type: ["integer", "null"]
+          type: [integer, "null"]
         freeForNewUsers:
           type: boolean
         itemCount:
@@ -177,65 +179,89 @@ components:
           items:
             $ref: "#/components/schemas/SoundPackProduct"
       required: [systems, packs]
-    DlcEntitlements:
+    BeatPublishInput:
       type: object
       properties:
-        userId:
+        sourceKind:
           type: string
-        systemIds:
-          type: array
-          items:
-            type: string
-        packIds:
-          type: array
-          items:
-            type: string
-      required: [userId, systemIds, packIds]
-    DlcOverview:
-      type: object
-      properties:
-        systemCount:
-          type: integer
-        ownedSystemCount:
-          type: integer
-        packCount:
-          type: integer
-        ownedPackCount:
-          type: integer
-      required: [systemCount, ownedSystemCount, packCount, ownedPackCount]
-    DlcCheckoutInput:
-      type: object
-      properties:
-        productType:
+          enum: [published, starter]
+        sourceSlug:
           type: string
-          enum: [system, sound_pack]
-        productId:
+        title:
           type: string
-      required: [productType, productId]
-    CheckoutSession:
+        creatorLabel:
+          type: string
+        challengePrompt:
+          type: string
+        includeImportedAudio:
+          type: boolean
+        project:
+          type: object
+          additionalProperties: true
+      required: [title, project]
+    BeatSummary:
       type: object
       properties:
+        slug:
+          type: string
+        title:
+          type: string
+        creator_label:
+          type: string
+        challenge_prompt:
+          type: [string, "null"]
+        includes_imported_audio:
+          type: boolean
+        created_at:
+          type: string
+      required: [slug, title, creator_label, challenge_prompt, includes_imported_audio, created_at]
+    PublicBeat:
+      allOf:
+        - $ref: "#/components/schemas/BeatSummary"
+        - type: object
+          properties:
+            source_kind:
+              type: string
+              enum: [published, starter]
+            source_slug:
+              type: [string, "null"]
+            source_title:
+              type: [string, "null"]
+            source_creator_label:
+              type: [string, "null"]
+            starter_source:
+              type: [string, "null"]
+            project:
+              type: object
+              additionalProperties: true
+            ancestors:
+              type: array
+              items:
+                $ref: "#/components/schemas/BeatSummary"
+            remixes:
+              type: array
+              items:
+                $ref: "#/components/schemas/BeatSummary"
+          required: [source_kind, source_slug, source_title, source_creator_label, starter_source, project, ancestors, remixes]
+    BeatResponse:
+      type: object
+      properties:
+        beat:
+          $ref: "#/components/schemas/PublicBeat"
+      required: [beat]
+    BeatPublished:
+      type: object
+      properties:
+        slug:
+          type: string
         url:
           type: string
-          format: uri
-      required: [url]
-    CheckoutConfirmation:
-      type: object
-      properties:
-        sessionId:
+        manageToken:
           type: string
-      required: [sessionId]
-    CheckoutConfirmed:
+      required: [slug, url, manageToken]
+    DeleteBeatResult:
       type: object
       properties:
-        verified:
+        deleted:
           type: boolean
-        productId:
-          type: string
-        productType:
-          type: string
-          enum: [system, sound_pack]
-        entitlements:
-          $ref: "#/components/schemas/DlcEntitlements"
-      required: [verified, productId, productType, entitlements]
-
+      required: [deleted]
