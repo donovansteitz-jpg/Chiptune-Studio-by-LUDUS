@@ -41,7 +41,22 @@ jobs:
 
       - name: Build installers
         working-directory: artifacts/ghettochip-studio/desktop
-        run: npx electron-builder ${{ matrix.platform }} --publish never
+        shell: bash
+        run: |
+          # DMG creation can fail with a transient "hdiutil: couldn't eject - Resource busy"
+          # error on macOS runners. Retry the whole build with a clean output folder.
+          for attempt in 1 2 3; do
+            rm -rf release
+            if npx electron-builder ${{ matrix.platform }} --publish never; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build attempt $attempt failed. Retrying in 15 seconds..."
+              sleep 15
+            fi
+          done
+          echo "Build failed after 3 attempts."
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
