@@ -1,13 +1,13 @@
 import { ArrowDownRight, ArrowRight, AudioLines, ChevronRight, CircleCheck, CircleHelp, Disc3, Gamepad2, Layers3, Radio } from "lucide-react";
 import { Link } from "wouter";
 import { BrandStamp, } from "@/components/site-shell";
-import { useDlcCommerce } from "@/hooks/use-dlc-commerce";
+import { useDlcCatalog } from "@/hooks/use-dlc-catalog";
 import { SystemCard } from "@/components/product-card";
 
 function HomePage() {
-  const commerce = useDlcCommerce();
-  const systems = commerce.catalog.data?.systems ?? [];
-  const status = commerce.health.data?.status;
+  const { catalog, health } = useDlcCatalog();
+  const systems = catalog.data?.systems ?? [];
+  const status = health.data?.status;
   return (
     <main className="grain min-h-[100dvh] overflow-hidden">
       <section className="page-grid relative border-b border-[#d7cec0]">
@@ -17,7 +17,7 @@ function HomePage() {
             <h1 className="mt-6 max-w-3xl text-[clamp(3.7rem,9vw,7.5rem)] font-bold leading-[.83] tracking-[-.085em] text-[#222b3a]">
               Make it<br /><span className="text-[#c7442c]">sound old.</span>
             </h1>
-            <p className="mt-7 max-w-lg text-base leading-7 text-[#5f6268] sm:text-lg">A hands-on music workstation for loops with a little 8-bit dust in the speakers. Start with the SNES. Collect the rest of the circuit when you need it.</p>
+            <p className="mt-7 max-w-lg text-base leading-7 text-[#5f6268] sm:text-lg">A hands-on music workstation for loops with a little 8-bit dust in the speakers. Start with the SNES, or open any other system whenever you like.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <a href="/studio/" className="group inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-[#c7442c] px-5 font-bold text-[#fff9e9] shadow-[4px_4px_0_#9d3524] transition hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_#9d3524]" data-testid="link-open-workstation">
                 <AudioLines size={18} /> Open the workstation <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
@@ -66,7 +66,7 @@ function HomePage() {
       <section className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div><BrandStamp label="YOUR FIRST SOUND" /><h2 className="mt-3 text-3xl font-bold tracking-[-.06em] text-[#222b3a] sm:text-4xl">The studio starts with a classic.</h2></div>
-          <a href="/studio/" className="inline-flex w-fit items-center gap-2 text-sm font-bold text-[#bf452e] hover:underline" data-testid="link-open-snes-studio">Play with the included SNES system <ArrowRight size={15} /></a>
+          <a href="/studio/" className="inline-flex w-fit items-center gap-2 text-sm font-bold text-[#bf452e] hover:underline" data-testid="link-open-snes-studio">Browse every system <ArrowRight size={15} /></a>
         </div>
         <div className="mt-8 grid gap-4 md:grid-cols-[1.15fr_.85fr]">
           <div className="relative overflow-hidden rounded-xl bg-[#263345] p-6 text-[#f8f2e7] sm:p-8">
@@ -90,14 +90,14 @@ function HomePage() {
       <section className="border-y border-[#d7cec0] bg-[#eee9dd]">
         <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
           <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-            <div><BrandStamp label="EXPAND THE RACK" /><h2 className="mt-3 text-3xl font-bold tracking-[-.06em] text-[#222b3a] sm:text-4xl">More chips. More corners.</h2><p className="mt-2 max-w-xl text-sm leading-6 text-[#676a6c]">Every extra system is a $5.99 module. Sound packs are priced by the catalog; complimentary packs remain complimentary.</p></div>
+            <div><BrandStamp label="EXPAND THE RACK" /><h2 className="mt-3 text-3xl font-bold tracking-[-.06em] text-[#222b3a] sm:text-4xl">More chips. More corners.</h2><p className="mt-2 max-w-xl text-sm leading-6 text-[#676a6c]">Every system module and every sound pack is included. No account, no checkout, no locks.</p></div>
             <Link href="/store" className="inline-flex w-fit items-center gap-2 rounded-md bg-[#222b3a] px-4 py-3 text-sm font-semibold text-[#fff8e8] transition hover:bg-[#354354]" data-testid="link-view-all-systems">View the full catalog <ChevronRight size={16} /></Link>
           </div>
-          {commerce.catalog.isLoading ? <div className="mt-8 grid gap-4 md:grid-cols-2"><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /></div> :
-            commerce.catalog.isError ? <div className="mt-8 rounded-xl border border-[#e3b2a7] bg-[#f9e8e2] p-6 text-sm text-[#8b3226]" role="alert" data-testid="error-home-catalog">The sound catalog could not load. <button className="ml-2 font-bold underline" onClick={() => void commerce.catalog.refetch()}>Try again</button></div> :
-              systems.length ? <div className="mt-8 grid gap-4 md:grid-cols-2">{systems.filter((system) => !system.baseIncluded).slice(0, 2).map((system, i) => <SystemCard key={system.id} system={system} commerce={commerce} index={i} />)}</div> :
+          {catalog.isLoading ? <div className="mt-8 grid gap-4 md:grid-cols-2"><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /></div> :
+            catalog.isError ? <div className="mt-8 rounded-xl border border-[#e3b2a7] bg-[#f9e8e2] p-6 text-sm text-[#8b3226]" role="alert" data-testid="error-home-catalog">The sound catalog could not load. <button className="ml-2 font-bold underline" onClick={() => void catalog.refetch()}>Try again</button></div> :
+              systems.length ? <div className="mt-8 grid gap-4 md:grid-cols-2">{systems.filter((system) => !system.baseIncluded).slice(0, 2).map((system, i) => <SystemCard key={system.id} system={system} index={i} />)}</div> :
                 <div className="mt-8 rounded-xl border border-dashed border-[#c8bead] p-7 text-center text-sm text-[#686b70]" data-testid="empty-home-catalog">The catalog is being tuned. Come back shortly.</div>}
-          <div className="mono mt-5 flex items-center gap-2 text-[10px] uppercase tracking-[.14em] text-[#7f7a70]" data-testid="status-service"><span className={`h-2 w-2 rounded-full ${status === "ok" ? "bg-[#4b795d]" : commerce.health.isError ? "bg-[#c7442c]" : "bg-[#d5aa4c]"}`} />{commerce.health.isLoading ? "Checking service" : status ? `Service ${status}` : "Service status unavailable"}</div>
+          <div className="mono mt-5 flex items-center gap-2 text-[10px] uppercase tracking-[.14em] text-[#7f7a70]" data-testid="status-service"><span className={`h-2 w-2 rounded-full ${status === "ok" ? "bg-[#4b795d]" : health.isError ? "bg-[#c7442c]" : "bg-[#d5aa4c]"}`} />{health.isLoading ? "Checking service" : status ? `Service ${status}` : "Service status unavailable"}</div>
         </div>
       </section>
 
@@ -105,13 +105,19 @@ function HomePage() {
         <div className="grid gap-8 md:grid-cols-[.8fr_1.2fr] md:items-center">
           <div><BrandStamp label="SMALL SCREEN, BIG LOOP" /><h2 className="mt-3 text-3xl font-bold leading-tight tracking-[-.06em] text-[#222b3a] sm:text-4xl">Pocket-sized<br />pattern maker.</h2></div>
           <div className="flex flex-col justify-between gap-6 rounded-xl border border-[#d7cec0] bg-[#fbf8f0] p-6 sm:flex-row sm:items-center sm:p-8">
-            <div><p className="max-w-md text-sm leading-6 text-[#65676b]">KaiOS gets a trimmed-down studio with big keypad targets, a focused step pattern and the same library and restore access.</p><span className="mono mt-4 inline-flex rounded bg-[#ece5d9] px-2 py-1 text-[10px] text-[#69655f]">LIGHTWEIGHT BY DESIGN · NO STORE SUBMISSION CLAIM</span></div>
+            <div><p className="max-w-md text-sm leading-6 text-[#65676b]">KaiOS gets a trimmed-down studio with big keypad targets, a focused step pattern and the same sound library.</p><span className="mono mt-4 inline-flex rounded bg-[#ece5d9] px-2 py-1 text-[10px] text-[#69655f]">LIGHTWEIGHT BY DESIGN · NO STORE SUBMISSION CLAIM</span></div>
             <Link href="/kaios" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-[#222b3a] px-4 text-sm font-bold text-[#222b3a] transition hover:bg-[#222b3a] hover:text-[#fff8e8]" data-testid="link-explore-kaios">Try the edition <ArrowRight size={15} /></Link>
           </div>
         </div>
       </section>
       <footer className="border-t border-[#d7cec0] bg-[#222b3a] px-5 py-6 text-[#d0cfc7]">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 sm:flex-row sm:items-center"><span className="mono text-[10px] uppercase tracking-[.16em]">CHIPTUNE STUDIO / MAKE IT YOURS</span><span className="text-xs text-[#a9a9a3]">A browser workstation for sounds with history.</span></div>
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <span className="mono text-[10px] uppercase tracking-[.16em]">CHIPTUNE STUDIO / MAKE IT YOURS</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/chip-tuning" className="text-xs text-[#d0cfc7] underline underline-offset-4 hover:text-[#fff8e8]" data-testid="link-chip-tuning">Chip tuning</Link>
+            <span className="text-xs text-[#a9a9a3]">A browser workstation for sounds with history.</span>
+          </div>
+        </div>
       </footer>
     </main>
   );

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, CircleAlert, Headphones, Music2, RefreshCw, ShoppingBag, Volume2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, Headphones, Music2, Volume2 } from "lucide-react";
 import { Link } from "wouter";
 import { BrandStamp } from "@/components/site-shell";
-import { useDlcCommerce } from "@/hooks/use-dlc-commerce";
 
 const tracks = ["KICK", "SNARE", "BASS", "LEAD"];
 const initialPattern = [
@@ -27,25 +26,16 @@ function playTone(context: AudioContext, row: number, step: number) {
 }
 
 function KaiOSPage() {
-  const commerce = useDlcCommerce();
   const [pattern, setPattern] = useState(initialPattern);
   const [cursor, setCursor] = useState({ x: 0, y: 0 });
   const [playhead, setPlayhead] = useState(-1);
   const [playing, setPlaying] = useState(false);
-  const [selectedPurchase, setSelectedPurchase] = useState("");
   const timer = useRef<number | null>(null);
   const audio = useRef<AudioContext | null>(null);
   const patternRef = useRef(pattern);
   patternRef.current = pattern;
   const cursorRef = useRef(cursor);
   cursorRef.current = cursor;
-  const paidSystems = (commerce.catalog.data?.systems ?? []).filter((item) => !item.baseIncluded && !commerce.entitlements.data?.systemIds.includes(item.id));
-  const paidPacks = (commerce.catalog.data?.packs ?? []).filter((item) => !(item.freeForNewUsers || item.priceCents === null || item.priceCents === 0) && !commerce.entitlements.data?.packIds.includes(item.id));
-  const options = useMemo(() => [
-    ...paidSystems.map((item) => ({ key: `system:${item.id}`, type: "system" as const, id: item.id, label: item.name, price: item.priceCents })),
-    ...paidPacks.map((item) => ({ key: `pack:${item.id}`, type: "sound_pack" as const, id: item.id, label: item.name, price: item.priceCents })),
-  ], [paidSystems, paidPacks]);
-  const currentProduct = options.find((item) => item.key === selectedPurchase) ?? options[0];
 
   const toggleStep = (x = cursorRef.current.x, y = cursorRef.current.y) => {
     setPattern((old) => old.map((row, rowIndex) => rowIndex === y ? row.map((on, stepIndex) => stepIndex === x ? !on : on) : row));
@@ -92,8 +82,6 @@ function KaiOSPage() {
     if (timer.current !== null) window.clearInterval(timer.current);
     void audio.current?.close();
   }, []);
-
-  const priceText = (cents: number | null) => cents === null ? "Complimentary" : new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(cents / 100);
 
   return (
     <main className="grain min-h-[100dvh] bg-[#eee9dd]">
@@ -148,26 +136,12 @@ function KaiOSPage() {
           </div>
         </div>
 
-        <div className="mx-auto mt-8 grid max-w-[800px] gap-4 md:grid-cols-[1fr_1fr]">
-          <section className="rounded-xl border border-[#d7cec0] bg-[#fbf8f0] p-5">
-            <div className="flex items-start justify-between gap-3"><div><p className="mono text-[9px] uppercase tracking-[.16em] text-[#a34632]">YOUR LIBRARY</p><h2 className="mt-1 text-lg font-bold text-[#222b3a]">Restore on this device</h2></div><RefreshCw size={18} className="text-[#8c887e]" /></div>
-            <p className="mt-2 text-xs leading-5 text-[#6a6b68]">Sign in to reload your collection. Owned states come from your account, not this browser.</p>
-            {commerce.isSignedIn ? <button onClick={() => void commerce.restore()} disabled={commerce.entitlements.isFetching} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-md border border-[#222b3a] px-3 text-xs font-bold text-[#222b3a] hover:bg-[#222b3a] hover:text-white disabled:opacity-50" data-testid="button-pocket-restore"><RefreshCw size={14} />Restore purchases</button> :
-              <Link href="/sign-in" className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#222b3a] px-3 text-xs font-bold text-[#fff8e8]" data-testid="link-pocket-sign-in">Sign in to restore <ArrowRight size={14} /></Link>}
-            {commerce.entitlements.isError && <p className="mt-3 flex items-center gap-2 text-xs text-[#a3382d]" role="alert" data-testid="error-pocket-restore"><CircleAlert size={14} /> Restore failed. Please try again.</p>}
-          </section>
-          <section className="rounded-xl border border-[#d7cec0] bg-[#fbf8f0] p-5">
-            <div className="flex items-start justify-between gap-3"><div><p className="mono text-[9px] uppercase tracking-[.16em] text-[#a34632]">ADD A SOUND</p><h2 className="mt-1 text-lg font-bold text-[#222b3a]">Shop from Pocket</h2></div><ShoppingBag size={18} className="text-[#8c887e]" /></div>
-            <p className="mt-2 text-xs leading-5 text-[#6a6b68]">Use the same account checkout for a system module or a paid sound pack.</p>
-            {commerce.catalog.isLoading ? <div className="mt-4 h-10 animate-pulse rounded bg-[#e9e3d7]" /> :
-              commerce.catalog.isError ? <button onClick={() => void commerce.catalog.refetch()} className="mt-4 text-xs font-bold text-[#a3382d] underline">Catalog unavailable — retry</button> :
-                currentProduct ? <>
-                  <select value={selectedPurchase || currentProduct.key} onChange={(event) => setSelectedPurchase(event.target.value)} className="mt-4 min-h-10 w-full rounded-md border border-[#d7cec0] bg-[#fffdf7] px-3 text-sm text-[#222b3a]" aria-label="Choose a product" data-testid="select-pocket-product">{options.map((item) => <option key={item.key} value={item.key}>{item.label} · {priceText(item.price)}</option>)}</select>
-                  <button onClick={() => commerce.startCheckout(currentProduct.type, currentProduct.id)} disabled={commerce.checkout.isPending} className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-md bg-[#c7442c] px-4 text-xs font-bold text-white disabled:opacity-50" data-testid="button-pocket-buy"><ShoppingBag size={14} />{commerce.checkout.isPending ? "Opening checkout…" : `${commerce.isSignedIn ? "Continue to checkout" : "Sign in to purchase"} · ${priceText(currentProduct.price)}`}</button>
-                  {commerce.checkout.isError && <p className="mt-2 text-xs text-[#a3382d]" role="alert" data-testid="error-pocket-checkout">Checkout could not start. Try again.</p>}
-                </> : <div className="mt-4 rounded-md border border-dashed border-[#c8bead] px-3 py-4 text-xs text-[#686b70]" data-testid="empty-pocket-products">No paid add-ons to show. Browse every pack in the <Link className="font-bold text-[#a34632] underline" href="/store">full store</Link>.</div>}
-          </section>
+        <div className="mx-auto mt-8 max-w-[800px] rounded-xl border border-[#d7cec0] bg-[#fbf8f0] p-5">
+          <div className="flex items-start justify-between gap-3"><div><p className="mono text-[9px] uppercase tracking-[.16em] text-[#a34632]">READY TO GO</p><h2 className="mt-1 text-lg font-bold text-[#222b3a]">Every sound, no account</h2></div><Headphones size={18} className="text-[#8c887e]" /></div>
+          <p className="mt-2 max-w-2xl text-xs leading-5 text-[#6a6b68]">The pocket edition is a quick sketchpad. Open the full workstation for the sequencer, the sound library and every system module. Nothing is locked or tied to an account.</p>
+          <a href="/studio/" className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-md bg-[#222b3a] px-3 text-xs font-bold text-[#fff8e8]" data-testid="link-pocket-open-studio">Open the full workstation <ArrowRight size={14} /></a>
         </div>
+
         <div className="mx-auto mt-5 flex max-w-[800px] flex-wrap items-center justify-between gap-3 text-[10px] text-[#817c72]">
           <span className="inline-flex items-center gap-1.5"><Headphones size={13} /> Audio is generated on-device</span>
           <span className="inline-flex items-center gap-1.5"><Volume2 size={13} /> Browser audio starts after Play</span>
