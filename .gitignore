@@ -50,6 +50,9 @@ Thumbs.db
 .cursor/rules/nx-rules.mdc
 .github/instructions/nx.instructions.md
 
+# Desktop app build output
+artifacts/ghettochip-studio/desktop/release/
+
 # Replit
 .cache/
 .local/

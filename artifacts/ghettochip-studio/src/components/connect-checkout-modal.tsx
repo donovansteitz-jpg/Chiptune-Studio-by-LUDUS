@@ -56,6 +56,7 @@ export function ConnectCheckoutModal({
 
   useEffect(() => {
     if (!item) return;
+    const checkoutItem = item;
     let cancelled = false;
 
     async function setup() {
@@ -78,7 +79,7 @@ export function ConnectCheckoutModal({
           });
         }
 
-        const intent = await createDirectChargeIntent(item.id, demoUserId);
+        const intent = await createDirectChargeIntent(checkoutItem.id, demoUserId);
         if (cancelled || !window.Stripe) return;
 
         // Direct charge: initialize Stripe.js scoped to the connected seller account

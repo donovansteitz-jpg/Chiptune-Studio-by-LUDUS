@@ -36,7 +36,7 @@ function StorePage() {
         <div className="mx-auto max-w-7xl px-5 pb-9 pt-10 sm:px-8 sm:pb-12 sm:pt-14">
           <div className="flex flex-col justify-between gap-7 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
-              <BrandStamp label="GHETTOCHIP SOUND DEPARTMENT" />
+              <BrandStamp label="CHIPTUNE SOUND DEPARTMENT" />
               <h1 className="mt-4 text-5xl font-bold leading-[.9] tracking-[-.075em] text-[#222b3a] sm:text-7xl">The parts<br />that make it <span className="text-[#c7442c]">yours.</span></h1>
               <p className="mt-5 max-w-xl text-sm leading-6 text-[#65676b] sm:text-base">Bring another console's character into the room, or pick a sound pack for the next loop. Browse freely; payment and access are always checked server-side.</p>
             </div>

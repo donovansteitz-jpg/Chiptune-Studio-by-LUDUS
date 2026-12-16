@@ -85,8 +85,8 @@ function AuthRoute({ mode }: { mode: "sign-in" | "sign-up" }) {
     <main className="page-grid grain min-h-[100dvh] bg-[#f1eee5] px-4 py-12">
       <div className="mx-auto mb-8 flex max-w-5xl items-center justify-between">
         <a href={basePath || "/"} className="flex items-center gap-3 text-[#222b3a]">
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-[#c7442c] font-mono text-sm font-bold text-[#fff8e8]">GC</span>
-          <span className="font-bold tracking-tight">GHETTOCHIP <span className="font-mono text-xs font-normal text-[#76736e]">STUDIO</span></span>
+          <span className="grid h-10 w-10 place-items-center rounded-lg bg-[#c7442c] font-mono text-sm font-bold text-[#fff8e8]">CT</span>
+          <span className="font-bold tracking-tight">CHIPTUNE <span className="font-mono text-xs font-normal text-[#76736e]">STUDIO</span></span>
         </a>
         <span className="mono text-[10px] uppercase tracking-[.18em] text-[#79766f]">A little noise goes a long way</span>
       </div>
@@ -160,7 +160,7 @@ function RoutedApp() {
       signUpUrl={`${basePath}/sign-up`}
       localization={{
         signIn: { start: { title: "Welcome back", subtitle: "Sign in to get back to your sound." } },
-        signUp: { start: { title: "Make some noise", subtitle: "Create your Ghettochip Studio account." } },
+        signUp: { start: { title: "Make some noise", subtitle: "Create your Chiptune Studio account." } },
       }}
       routerPush={(to) => setLocation(stripBase(to))}
       routerReplace={(to) => setLocation(stripBase(to), { replace: true })}

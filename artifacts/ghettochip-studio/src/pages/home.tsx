@@ -35,7 +35,7 @@ function HomePage() {
             <div className="absolute -inset-6 rounded-full bg-[#e6b84b]/15 blur-2xl" />
             <div className="relative rotate-[1.2deg] rounded-2xl border-[5px] border-[#222b3a] bg-[#263345] p-3 shadow-[12px_18px_0_rgba(34,43,58,.14)] sm:p-5">
               <div className="mb-4 flex items-center justify-between border-b border-white/15 pb-3">
-                <div><span className="mono text-[10px] tracking-[.18em] text-[#e9b94c]">GHC / 01</span><h2 className="mt-1 text-sm font-bold tracking-wide text-[#f8f2e7]">PATTERN LAB</h2></div>
+                <div><span className="mono text-[10px] tracking-[.18em] text-[#e9b94c]">CT / 01</span><h2 className="mt-1 text-sm font-bold tracking-wide text-[#f8f2e7]">PATTERN LAB</h2></div>
                 <div className="flex gap-1.5"><span className="h-2 w-2 rounded-full bg-[#d95e42]" /><span className="h-2 w-2 rounded-full bg-[#e4b84d]" /><span className="h-2 w-2 rounded-full bg-[#6b9a76]" /></div>
               </div>
               <div className="grid grid-cols-[48px_repeat(8,1fr)] gap-1.5 sm:grid-cols-[64px_repeat(8,1fr)]">
@@ -111,7 +111,7 @@ function HomePage() {
         </div>
       </section>
       <footer className="border-t border-[#d7cec0] bg-[#222b3a] px-5 py-6 text-[#d0cfc7]">
-        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 sm:flex-row sm:items-center"><span className="mono text-[10px] uppercase tracking-[.16em]">GHETTOCHIP STUDIO / MAKE IT YOURS</span><span className="text-xs text-[#a9a9a3]">A browser workstation for sounds with history.</span></div>
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 sm:flex-row sm:items-center"><span className="mono text-[10px] uppercase tracking-[.16em]">CHIPTUNE STUDIO / MAKE IT YOURS</span><span className="text-xs text-[#a9a9a3]">A browser workstation for sounds with history.</span></div>
       </footer>
     </main>
   );

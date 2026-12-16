@@ -1,6 +1,6 @@
 # SPC700 S-DSP build information
 
-Ghettochip Studio ships the `wasm/spc-dsp.js` and `wasm/spc-dsp.wasm` browser
+Chiptune Studio ships the `wasm/spc-dsp.js` and `wasm/spc-dsp.wasm` browser
 module from the supplied workstation resource. It wraps the standalone
 `SPC_DSP` implementation from `snes-spc-arm` / `snes_spc` 0.9.0.
 

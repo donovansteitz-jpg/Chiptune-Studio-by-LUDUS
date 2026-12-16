@@ -8,7 +8,7 @@
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
         />
-        <title>Ghettochip Studio - Retro Sound Library & DLC Workstation</title>
+        <title>Chiptune Studio - Retro Sound Library & DLC Workstation</title>
         <style>
             /* --- THEME CONFIGURATIONS --- */
             :root[data-theme="sunrise"] {
@@ -634,6 +634,109 @@
                 margin: 0 2px;
                 opacity: 0.4;
                 flex-shrink: 0;
+            }
+
+            /* --- SETTINGS MODAL --- */
+            .settings-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                padding: 10px;
+                border: 1px solid var(--panel-border);
+                border-radius: 6px;
+                background: var(--btn-bg);
+            }
+            .settings-row + .settings-row {
+                margin-top: 8px;
+            }
+            .settings-row-title {
+                font-size: 11px;
+                font-weight: bold;
+                letter-spacing: 0.6px;
+            }
+            .settings-row-desc {
+                font-size: 9px;
+                color: var(--text-muted);
+                margin-top: 3px;
+                line-height: 1.4;
+            }
+            .settings-select {
+                background: var(--panel-bg);
+                color: var(--text-main);
+                border: 1px solid var(--panel-border);
+                border-radius: 4px;
+                padding: 5px 7px;
+                font-family: inherit;
+                font-size: 10px;
+                font-weight: bold;
+                text-transform: uppercase;
+            }
+            .settings-hint {
+                margin: 14px 0 2px;
+                text-align: center;
+                font-size: 9px;
+                letter-spacing: 0.8px;
+                color: var(--text-muted);
+                opacity: 0.8;
+            }
+            .settings-secret {
+                margin-top: 14px;
+                border: 1px dashed var(--accent-yellow);
+                border-radius: 6px;
+                padding: 10px;
+            }
+            .settings-secret[hidden],
+            .settings-hint[hidden] {
+                display: none;
+            }
+            .settings-secret-title {
+                font-size: 10px;
+                font-weight: bold;
+                letter-spacing: 1px;
+                color: var(--accent-yellow);
+                margin-bottom: 8px;
+            }
+            .settings-switch {
+                width: 18px;
+                height: 18px;
+                accent-color: var(--accent-cyan);
+                cursor: pointer;
+                flex-shrink: 0;
+            }
+
+            /* --- SNES RUNNER SPRITES (TRACK THE PLAYHEAD) --- */
+            .sprite-rail {
+                display: none;
+                position: relative;
+                height: 56px;
+                flex: 0 0 56px;
+                margin: 0 10px 5px;
+                overflow: hidden;
+                pointer-events: none;
+                border-bottom: 2px dashed
+                    color-mix(in srgb, var(--panel-border) 60%, transparent);
+            }
+            .sprite-rail.is-on {
+                display: block;
+            }
+            .sprite-rail canvas {
+                position: absolute;
+                bottom: 4px;
+                left: 0;
+                width: 48px;
+                height: 48px;
+                image-rendering: pixelated;
+                transform: translateX(var(--x, 8px));
+                transition: opacity 120ms linear;
+            }
+            .sprite-rail.offscreen canvas {
+                opacity: 0;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .sprite-rail canvas {
+                    transition: none;
+                }
             }
 
             /* --- SONG TIMELINE & SCRUBBABLE RULER --- */
@@ -1297,6 +1400,7 @@
             body.public-playback #btn-open-library,
             body.public-playback #btn-open-dlc,
             body.public-playback #btn-open-glitch,
+            body.public-playback #btn-open-settings,
             body.public-playback #btn-save,
             body.public-playback #btn-load,
             body.public-playback #btn-midi {
@@ -1367,10 +1471,10 @@
         <!-- TRANSPORT -->
         <div class="panel public-beat-banner" id="public-beat-banner">
             <div class="public-beat-copy">
-                <span class="public-beat-eyebrow">PLAYABLE G-CHIP SESSION</span>
+                <span class="public-beat-eyebrow">PLAYABLE CHIPTUNE SESSION</span>
                 <strong class="public-beat-hero-title" id="public-beat-title">PUBLISHED BEAT</strong>
                 <div class="public-beat-meta">
-                    <span id="public-beat-creator">BY G-CHIP PRODUCER</span>
+                    <span id="public-beat-creator">BY CHIPTUNE PRODUCER</span>
                     <span id="public-beat-stats">120 BPM · 8 CHANNELS</span>
                     <span id="public-beat-lineage">ORIGINAL STARTER FLIP</span>
                 </div>
@@ -1387,7 +1491,7 @@
         </div>
         <div class="panel first-run-guide" id="first-run-guide">
             <div class="first-run-copy">
-                <strong id="guide-title">MAKE YOUR FIRST G-CHIP LOOP</strong>
+                <strong id="guide-title">MAKE YOUR FIRST CHIPTUNE LOOP</strong>
                 <span id="guide-copy">Start with a playable sketch. Then change a step, shape a channel, and publish a remix.</span>
                 <div class="guide-steps">
                     <span class="guide-step active" data-guide-step="1">1 START</span>
@@ -1433,7 +1537,7 @@
                             fill="var(--accent-cyan)"
                         />
                     </svg>
-                    1337 <span>G-CHIP</span>
+                    1337 <span>CHIPTUNE</span>
                 </div>
                 <div class="btn-group">
                     <button class="btn btn-play" id="btn-play">
@@ -1492,6 +1596,15 @@
                             />
                         </svg>
                         GLITCH SEQ
+                    </button>
+                    <button class="btn" id="btn-open-settings" title="Open settings">
+                        <svg class="v-icon" viewBox="0 0 24 24">
+                            <path
+                                fill="currentColor"
+                                d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"
+                            />
+                        </svg>
+                        SETTINGS
                     </button>
                     <button
                         class="btn"
@@ -1981,7 +2094,7 @@
                     <label style="display:block; margin:12px 0 6px; font-size:11px; font-weight:bold">TITLE</label>
                     <input id="publish-title" maxlength="80" style="width:100%; padding:8px">
                     <label style="display:block; margin:12px 0 6px; font-size:11px; font-weight:bold">CREATOR LABEL</label>
-                    <input id="publish-creator" maxlength="40" placeholder="G-CHIP PRODUCER" style="width:100%; padding:8px">
+                    <input id="publish-creator" maxlength="40" placeholder="CHIPTUNE PRODUCER" style="width:100%; padding:8px">
                     <label style="display:block; margin:12px 0 6px; font-size:11px; font-weight:bold">REMIX CHALLENGE</label>
                     <select id="publish-challenge" style="width:100%; padding:8px">
                         <option value="">OPEN REMIX — NO PROMPT</option>
@@ -2024,6 +2137,75 @@
             </div>
         </div>
 
+        <!-- SETTINGS MODAL (WITH SECRET PIXEL RUNNERS) -->
+        <div class="modal-overlay" id="settings-modal">
+            <div class="modal-content" style="max-width: 440px">
+                <div class="panel-header">
+                    <span style="display: flex; align-items: center; gap: 6px">
+                        <svg class="v-icon" viewBox="0 0 24 24">
+                            <path
+                                fill="currentColor"
+                                d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.12-.22-.39-.3-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.23-.09-.49 0-.61.22l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.12.22.39.3.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"
+                            />
+                        </svg>
+                        SETTINGS
+                    </span>
+                    <button
+                        class="icon-btn-close"
+                        id="btn-close-settings"
+                        title="Close"
+                    >
+                        ✕
+                    </button>
+                </div>
+                <div class="modal-scroll-area">
+                    <div class="settings-row">
+                        <div>
+                            <div class="settings-row-title">THEME</div>
+                            <div class="settings-row-desc">
+                                Switch the studio color palette.
+                            </div>
+                        </div>
+                        <select
+                            class="settings-select"
+                            id="settings-theme"
+                            aria-label="Studio theme"
+                        >
+                            <option value="sunrise">SUNRISE RHYTHM</option>
+                            <option value="tide">TIDE TEXTURE</option>
+                            <option value="nocturne">NEON MOTION</option>
+                            <option value="dark">MIDNIGHT CONSOLE</option>
+                        </select>
+                    </div>
+                    <div class="settings-secret" id="settings-easter" hidden>
+                        <div class="settings-secret-title">
+                            ★ SECRET UNLOCKED ★
+                        </div>
+                        <div class="settings-row">
+                            <div>
+                                <div class="settings-row-title">
+                                    SNES PIXEL RUNNERS
+                                </div>
+                                <div class="settings-row-desc">
+                                    Two tiny 16-bit runners chase the
+                                    playhead above the channel rack.
+                                </div>
+                            </div>
+                            <input
+                                type="checkbox"
+                                class="settings-switch"
+                                id="toggle-runners"
+                                aria-label="Enable SNES pixel runners"
+                            />
+                        </div>
+                    </div>
+                    <p class="settings-hint" id="settings-hint">
+                        PSST… TYPE THE NAME OF THE 16-BIT CONSOLE.
+                    </p>
+                </div>
+            </div>
+        </div>
+
         <!-- SONG TIMELINE & CLIP ARRANGER -->
         <div class="panel">
             <div class="panel-header">
@@ -2038,6 +2220,10 @@
             <div class="panel-header">
                 CHANNEL RACK, MIXER & PATTERN MUTES
                 <span id="pat-pos">STEP: 01 / 32</span>
+            </div>
+            <div class="sprite-rail" id="sprite-rail" aria-hidden="true">
+                <canvas id="sprite-runner-a" width="16" height="16"></canvas>
+                <canvas id="sprite-runner-b" width="16" height="16"></canvas>
             </div>
             <div class="tracks-area" id="rack-container">
                 <div id="tracks-list"></div>
@@ -2612,6 +2798,7 @@
             let clipboard = null;
             let clerk = null;
             let authenticatedUser = null;
+            let accountServiceState = "loading";
             let dlcEntitlements = new Set();
             let publicBeat = null;
 
@@ -2665,12 +2852,16 @@
                 const label = document.getElementById("account-state");
                 const publishedButton = document.getElementById("btn-published-beats");
                 const signedIn = Boolean(authenticatedUser);
+                const offline = accountServiceState === "unavailable";
                 chip.classList.toggle("signed-in", signedIn);
+                chip.style.display = offline && !signedIn ? "none" : "";
                 button.innerText = signedIn ? "SIGN OUT" : "ACCOUNT";
                 publishedButton.style.display = signedIn ? "" : "none";
                 label.innerText = signedIn
                     ? `RESTORE READY · ${dlcEntitlements.size} PACK${dlcEntitlements.size === 1 ? "" : "S"}`
-                    : "SIGN IN TO RESTORE";
+                    : offline
+                      ? "LOCAL MODE · NO ACCOUNT NEEDED"
+                      : "SIGN IN TO RESTORE";
             }
 
             function applyEntitlements(packIds) {
@@ -2730,7 +2921,7 @@
                     title.innerText = beat.title;
                     const meta = document.createElement("div");
                     meta.className = "published-beat-meta";
-                    meta.innerText = `${beat.creator_label || "G-CHIP PRODUCER"} · ${formatPublishedDate(beat.created_at)} · ${
+                    meta.innerText = `${beat.creator_label || "CHIPTUNE PRODUCER"} · ${formatPublishedDate(beat.created_at)} · ${
                         beat.includes_imported_audio ? "IMPORTED AUDIO INCLUDED" : "BUILT-IN SOUNDS"
                     }${beat.challenge_prompt ? ` · CHALLENGE: ${beat.challenge_prompt.toUpperCase()}` : ""}`;
                     info.append(title, meta);
@@ -2844,6 +3035,7 @@
                     clerk = window.Clerk;
                     if (!clerk) throw new Error("Account service unavailable.");
                     await clerk.load();
+                    accountServiceState = "online";
                     authenticatedUser = clerk.user || null;
                     updateAccountUi();
                     if (authenticatedUser) await restoreDlcPurchases();
@@ -2875,6 +3067,7 @@
                         setWorkflowStatus("CHECKOUT CANCELLED");
                     }
                 } catch (error) {
+                    accountServiceState = "unavailable";
                     console.warn("Account initialization failed:", error);
                     updateAccountUi();
                 }
@@ -2882,7 +3075,11 @@
 
             document.getElementById("btn-account").onclick = () => {
                 if (!clerk) {
-                    setWorkflowStatus("ACCOUNT SERVICE LOADING");
+                    setWorkflowStatus(
+                        accountServiceState === "unavailable"
+                            ? "LOCAL MODE · NO ACCOUNT NEEDED"
+                            : "ACCOUNT SERVICE LOADING",
+                    );
                     return;
                 }
                 if (authenticatedUser) {
@@ -2913,7 +3110,7 @@
             }
             function publicEmbedCode(url) {
                 const safeUrl = String(url || "").replaceAll('"', "&quot;");
-                return `<iframe src="${safeUrl}" title="Ghettochip beat player" width="640" height="420" loading="lazy" allow="autoplay"></iframe>`;
+                return `<iframe src="${safeUrl}" title="Chiptune beat player" width="640" height="420" loading="lazy" allow="autoplay"></iframe>`;
             }
             function shareStatusElement() {
                 return document.getElementById(
@@ -2970,7 +3167,7 @@
                 });
                 const messages = {
                     1: [
-                        "MAKE YOUR FIRST G-CHIP LOOP",
+                        "MAKE YOUR FIRST CHIPTUNE LOOP",
                         "Start with a playable sketch. You will hear a complete session immediately.",
                     ],
                     2: [
@@ -3086,7 +3283,7 @@
                     state.projectName || "Untitled Beat";
                 document.getElementById("publish-creator").value =
                     localStorage.getItem("ghettochip_creator_label") ||
-                    "G-CHIP PRODUCER";
+                    "CHIPTUNE PRODUCER";
                 const challengeSelect =
                     document.getElementById("publish-challenge");
                 challengeSelect.value = Array.from(challengeSelect.options).some(
@@ -3150,7 +3347,7 @@
                     localStorage.setItem(
                         "ghettochip_creator_label",
                         document.getElementById("publish-creator").value ||
-                            "G-CHIP PRODUCER",
+                            "CHIPTUNE PRODUCER",
                     );
                     trackEvent("beat_published", {
                         source_kind: source.sourceKind,
@@ -3221,12 +3418,12 @@
                 document.getElementById("public-beat-title").innerText =
                     publicBeat.title;
                 document.getElementById("public-beat-creator").innerText =
-                    `BY ${publicBeat.creator_label || "G-CHIP PRODUCER"}`;
+                    `BY ${publicBeat.creator_label || "CHIPTUNE PRODUCER"}`;
                 document.getElementById("public-beat-stats").innerText =
                     `${state.bpm || 120} BPM · ${state.tracks.length} CHANNELS · ${Math.min(16, state.tracks.length)} CHIP VOICES`;
                 document.getElementById("public-beat-lineage").innerText =
                     publicBeat.source_slug
-                        ? `REMIX OF ${publicBeat.source_title || "PUBLISHED BEAT"} BY ${publicBeat.source_creator_label || "G-CHIP PRODUCER"}`
+                        ? `REMIX OF ${publicBeat.source_title || "PUBLISHED BEAT"} BY ${publicBeat.source_creator_label || "CHIPTUNE PRODUCER"}`
                         : publicBeat.source_kind === "published"
                           ? "SOURCE NO LONGER PUBLIC"
                         : `FROM ${String(publicBeat.starter_source || "STARTER").replaceAll("-", " ").toUpperCase()}`;
@@ -3263,7 +3460,7 @@
                     const link = document.createElement("a");
                     link.className = "public-family-link";
                     link.href = `/beat/${encodeURIComponent(summary.slug)}`;
-                    link.innerText = `${summary.title || "UNTITLED BEAT"} · ${summary.creator_label || "G-CHIP PRODUCER"}`;
+                    link.innerText = `${summary.title || "UNTITLED BEAT"} · ${summary.creator_label || "CHIPTUNE PRODUCER"}`;
                     row.append(rowLabel, link);
                     family.appendChild(row);
                 };
@@ -5252,6 +5449,180 @@
                 }
             }
 
+            // --- SNES RUNNER SPRITES ABOVE THE PLAYHEAD ---
+            const RUNNER_PALETTES = [
+                {
+                    cap: "#e52521",
+                    skin: "#f6c89f",
+                    hair: "#3a2418",
+                    jacket: "#22c3e6",
+                    pants: "#262b45",
+                    boot: "#fbd000",
+                },
+                {
+                    cap: "#43b02a",
+                    skin: "#f6c89f",
+                    hair: "#1e293b",
+                    jacket: "#f8312f",
+                    pants: "#262b45",
+                    boot: "#ffffff",
+                },
+            ];
+            const RUNNER_CHARS = {
+                r: "cap",
+                s: "skin",
+                h: "hair",
+                c: "jacket",
+                p: "pants",
+                b: "boot",
+                k: "#101018",
+            };
+            const RUNNER_FRAMES = [
+                [
+                    "................",
+                    ".....rrrrr......",
+                    "....rrrrrrr.....",
+                    "....hhsssss.....",
+                    "....hssskss.....",
+                    "....sssssss.....",
+                    "......sss.......",
+                    "....ccccccc.....",
+                    "...ccccccccc....",
+                    "....ccccccc.....",
+                    ".....ppppp......",
+                    ".....pp.pp......",
+                    "....pp...pp.....",
+                    "....pp...ppp....",
+                    "...bb.....bb....",
+                    "................",
+                ],
+                [
+                    "................",
+                    ".....rrrrr......",
+                    "....rrrrrrr.....",
+                    "....hhsssss.....",
+                    "....hssskss.....",
+                    "....sssssss.....",
+                    "......sss.......",
+                    "....ccccccc.....",
+                    "...ccccccccc....",
+                    "....ccccccc.....",
+                    ".....ppppp......",
+                    ".....ppppp......",
+                    ".....ppppp......",
+                    "......ppp.......",
+                    ".....bb.bb......",
+                    "................",
+                ],
+                [
+                    "................",
+                    ".....rrrrr......",
+                    "....rrrrrrr.....",
+                    "....hhsssss.....",
+                    "....hssskss.....",
+                    "....sssssss.....",
+                    "......sss.......",
+                    "....ccccccc.....",
+                    "...ccccccccc....",
+                    "....ccccccc.....",
+                    ".....ppppp......",
+                    ".....pp.pp......",
+                    "....pp...pp.....",
+                    "...ppp...pp.....",
+                    "..bb.....bb.....",
+                    "................",
+                ],
+                [
+                    "................",
+                    ".....rrrrr......",
+                    "....rrrrrrr.....",
+                    "....hhsssss.....",
+                    "....hssskss.....",
+                    "....sssssss.....",
+                    "......sss.......",
+                    "....ccccccc.....",
+                    "...ccccccccc....",
+                    "....ccccccc.....",
+                    ".....ppppp......",
+                    ".....ppppp......",
+                    ".....ppppp......",
+                    "......ppp.......",
+                    "....bbb.bbb.....",
+                    "................",
+                ],
+            ];
+            const SPRITE_SIZE = 48;
+            let spriteStep = 0;
+            let spriteFrame = 0;
+            let spriteX = 96;
+
+            function drawRunnerFrame(canvas, frame, palette) {
+                const ctx = canvas.getContext("2d");
+                ctx.clearRect(0, 0, 16, 16);
+                const rows = RUNNER_FRAMES[frame % RUNNER_FRAMES.length];
+                const bob = frame % 2 ? -1 : 0;
+                rows.forEach((row, y) => {
+                    for (let x = 0; x < row.length; x++) {
+                        const ink = RUNNER_CHARS[row[x]];
+                        if (!ink) continue;
+                        ctx.fillStyle =
+                            ink.charAt(0) === "#" ? ink : palette[ink];
+                        ctx.fillRect(x, y + bob, 1, 1);
+                    }
+                });
+            }
+
+            function updateSpriteRunners(step) {
+                const rail = document.getElementById("sprite-rail");
+                if (!rail) return;
+                if (!rail.classList.contains("is-on")) return;
+                const runner = document.getElementById("sprite-runner-a");
+                const buddy = document.getElementById("sprite-runner-b");
+                const reduced = window.matchMedia(
+                    "(prefers-reduced-motion: reduce)",
+                ).matches;
+
+                if (typeof step === "number") {
+                    spriteStep = step >= 0 ? step : 0;
+                    spriteFrame = step >= 0 && !reduced ? step : 0;
+                }
+
+                const btn = document.querySelector(
+                    `.tracks-area .step-btn[data-step="${spriteStep}"]`,
+                );
+                if (btn) {
+                    const btnRect = btn.getBoundingClientRect();
+                    spriteX =
+                        btnRect.left +
+                        btnRect.width / 2 -
+                        rail.getBoundingClientRect().left -
+                        SPRITE_SIZE / 2;
+                }
+                const maxX = Math.max(6, rail.clientWidth - SPRITE_SIZE - 6);
+                const x = Math.min(Math.max(6, spriteX), maxX);
+                const buddyX =
+                    x >= SPRITE_SIZE + 20
+                        ? x - SPRITE_SIZE - 4
+                        : Math.min(maxX, x + SPRITE_SIZE + 4);
+
+                rail.classList.toggle(
+                    "offscreen",
+                    spriteX < 6 || spriteX > maxX,
+                );
+
+                runner.style.setProperty("--x", `${x}px`);
+                buddy.style.setProperty("--x", `${buddyX}px`);
+                drawRunnerFrame(runner, spriteFrame, RUNNER_PALETTES[0]);
+                drawRunnerFrame(buddy, spriteFrame + 2, RUNNER_PALETTES[1]);
+            }
+
+            window.addEventListener("resize", () => updateSpriteRunners());
+            document
+                .getElementById("rack-container")
+                ?.addEventListener("scroll", () => updateSpriteRunners(), {
+                    passive: true,
+                });
+
             function renderTimeline() {
                 const c = document.getElementById("timeline-container");
                 c.innerHTML = "";
@@ -5853,6 +6224,7 @@
                     c.appendChild(row);
                 });
                 initIndicatorDots("pat-indicator-dots");
+                updateSpriteRunners();
             }
 
             // --- NOTE SEQUENCER MODAL ---
@@ -6253,6 +6625,8 @@
                         );
                     });
 
+                updateSpriteRunners(step);
+
                 document
                     .querySelectorAll(".indicator-dots")
                     .forEach((container) => {
@@ -6320,16 +6694,101 @@
                     btn.innerHTML = `<svg class="v-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19h4.28c1.01.62 2.22 1 3.37 1 4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg> ${themeNames[state.theme] || "THEME"}`;
             }
 
+            function applyTheme(theme) {
+                if (!themesList.includes(theme)) return;
+                state.theme = theme;
+                document.documentElement.setAttribute("data-theme", theme);
+                localStorage.setItem("ghettochip_theme", theme);
+                updateThemeButtonText();
+                const select = document.getElementById("settings-theme");
+                if (select) select.value = theme;
+            }
+
             document.getElementById("btn-theme-toggle").onclick = () => {
                 let idx = themesList.indexOf(state.theme);
-                state.theme = themesList[(idx + 1) % themesList.length];
-                document.documentElement.setAttribute(
-                    "data-theme",
-                    state.theme,
-                );
-                localStorage.setItem("ghettochip_theme", state.theme);
-                updateThemeButtonText();
+                applyTheme(themesList[(idx + 1) % themesList.length]);
             };
+
+            // --- SETTINGS MODAL & SECRET PIXEL RUNNERS ---
+            // The runners are off by default. The switch stays hidden until the
+            // player types the 16-bit console name inside the settings screen.
+            const settingsModal = document.getElementById("settings-modal");
+            const RUNNERS_UNLOCK_KEY = "chiptune_runners_unlocked";
+            const RUNNERS_ENABLED_KEY = "chiptune_runners";
+            const runnersRail = document.getElementById("sprite-rail");
+            const runnersToggle = document.getElementById("toggle-runners");
+            const settingsTheme = document.getElementById("settings-theme");
+            const settingsEaster = document.getElementById("settings-easter");
+            const settingsHint = document.getElementById("settings-hint");
+
+            function runnersEnabled() {
+                return localStorage.getItem(RUNNERS_ENABLED_KEY) === "1";
+            }
+
+            function applyRunnersSetting() {
+                const on = runnersEnabled();
+                runnersRail.classList.toggle("is-on", on);
+                runnersToggle.checked = on;
+                if (on) updateSpriteRunners(currentStep);
+            }
+
+            function revealRunnersSecret() {
+                const wasOpen = !settingsEaster.hidden;
+                localStorage.setItem(RUNNERS_UNLOCK_KEY, "1");
+                settingsEaster.hidden = false;
+                settingsHint.hidden = true;
+                if (!wasOpen) {
+                    setWorkflowStatus("SECRET FOUND · PIXEL RUNNERS UNLOCKED");
+                }
+            }
+
+            function syncSettingsUi() {
+                settingsTheme.value = state.theme;
+                if (localStorage.getItem(RUNNERS_UNLOCK_KEY) === "1") {
+                    settingsEaster.hidden = false;
+                    settingsHint.hidden = true;
+                }
+                runnersToggle.checked = runnersEnabled();
+            }
+
+            document.getElementById("btn-open-settings").onclick = () => {
+                syncSettingsUi();
+                settingsModal.classList.add("open");
+            };
+            document.getElementById("btn-close-settings").onclick = () =>
+                settingsModal.classList.remove("open");
+
+            settingsTheme.onchange = (event) => {
+                applyTheme(event.target.value);
+                setWorkflowStatus(
+                    `THEME ${String(themeNames[state.theme] || state.theme).toUpperCase()}`,
+                );
+            };
+
+            runnersToggle.onchange = () => {
+                localStorage.setItem(
+                    RUNNERS_ENABLED_KEY,
+                    runnersToggle.checked ? "1" : "0",
+                );
+                applyRunnersSetting();
+                setWorkflowStatus(
+                    runnersEnabled() ? "PIXEL RUNNERS ON" : "PIXEL RUNNERS OFF",
+                );
+            };
+
+            let secretBuffer = "";
+            document.addEventListener("keydown", (event) => {
+                if (!settingsModal.classList.contains("open")) return;
+                if (event.ctrlKey || event.metaKey || event.altKey) return;
+                if (event.key.length !== 1 || !/[a-z]/i.test(event.key)) {
+                    return;
+                }
+                secretBuffer = (secretBuffer + event.key.toLowerCase()).slice(-8);
+                if (secretBuffer.endsWith("snes")) {
+                    secretBuffer = "";
+                    revealRunnersSecret();
+                }
+            });
 
             // --- FILE & SAMPLE UPLOADS ---
             document.getElementById("btn-add-channel").onclick = () =>
@@ -6581,7 +7040,7 @@
                     a.href = URL.createObjectURL(
                         new Blob(recordedChunks, { type: "audio/webm" }),
                     );
-                    a.download = "ghettochip_export.webm";
+                    a.download = "chiptune_export.webm";
                     document.body.appendChild(a);
                     a.click();
                     trackEvent("capture_exported", {
@@ -6834,6 +7293,7 @@
             updateProjectLabel();
             renderTimeline();
             renderRack();
+            applyRunnersSetting();
             renderFirstRunGuide();
             updateDawIdentity();
             initializeAccount();

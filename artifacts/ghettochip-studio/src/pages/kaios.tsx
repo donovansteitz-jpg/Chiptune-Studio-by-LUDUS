@@ -99,14 +99,14 @@ function KaiOSPage() {
     <main className="grain min-h-[100dvh] bg-[#eee9dd]">
       <section className="mx-auto max-w-5xl px-4 pb-10 pt-8 sm:px-8 sm:pt-12">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div><BrandStamp label="LIGHTWEIGHT STUDIO EDITION" /><h1 className="mt-2 text-4xl font-bold tracking-[-.07em] text-[#222b3a] sm:text-5xl">Ghettochip <span className="text-[#c7442c]">Pocket</span></h1></div>
+          <div><BrandStamp label="LIGHTWEIGHT STUDIO EDITION" /><h1 className="mt-2 text-4xl font-bold tracking-[-.07em] text-[#222b3a] sm:text-5xl">Chiptune <span className="text-[#c7442c]">Pocket</span></h1></div>
           <Link href="/" className="mono rounded-md border border-[#c9beae] bg-[#fbf8f0] px-3 py-2 text-[10px] uppercase tracking-wider text-[#535861] hover:bg-[#e3dccf]" data-testid="link-pocket-home">Back to studio home</Link>
         </div>
         <p className="mt-4 max-w-xl text-sm leading-6 text-[#62656a]">A focused little 16-step sketchpad. Big targets, small footprint, familiar sounds. Built for keypad and D-pad navigation; it is not a KaiStore submission or certification claim.</p>
 
         <div className="mx-auto mt-8 max-w-[580px] overflow-hidden rounded-[28px] border-[8px] border-[#273141] bg-[#1c2530] shadow-[0_20px_50px_rgba(34,43,58,.2)]">
           <div className="flex items-center justify-between bg-[#161e28] px-5 py-2.5">
-            <span className="mono text-[9px] tracking-[.18em] text-[#a8b8a2]">GHC POCKET · 01</span>
+            <span className="mono text-[9px] tracking-[.18em] text-[#a8b8a2]">CT POCKET · 01</span>
             <span className="mono text-[9px] text-[#a8b8a2]">SPC700 <span className="ml-2 inline-block h-1.5 w-1.5 rounded-full bg-[#91bf7a]" /></span>
           </div>
           <div className="p-4 sm:p-6">

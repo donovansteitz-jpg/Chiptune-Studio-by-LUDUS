@@ -232,7 +232,7 @@ const originalStarterPacks: SoundPackProduct[] = [
 const systemPacks: SoundPackProduct[] = localRetroSystems.map((sys) => ({
   id: sys.soundPackId,
   name: `${sys.name} Sound Pack`,
-  description: `Original ${sys.chipsets.join(" + ")}-tuned patches crafted to chip tune with Ghettochip on ${sys.name}.`,
+  description: `Original ${sys.chipsets.join(" + ")}-tuned patches crafted to chip tune with Chiptune on ${sys.name}.`,
   game: `${sys.name} Chip Set`,
   systemId: sys.id,
   systemName: sys.name,

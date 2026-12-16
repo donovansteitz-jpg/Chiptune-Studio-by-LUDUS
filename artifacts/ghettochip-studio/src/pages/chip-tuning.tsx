@@ -14,7 +14,7 @@ function ChipTuningPage() {
               <span className="text-[#c7442c]">Compound chiptune.</span>
             </h1>
             <p className="mt-7 max-w-2xl text-base leading-7 text-[#5f6268] sm:text-lg">
-              <strong>Chiptune</strong> is more than a genre—it is a compound word built from <strong>chip</strong> and <strong>tune</strong>, and a brand name in its own right. Here, <strong>chip tuning</strong> means dialing raw programmable sound hardware directly to your ear: you will be able to <strong>chip tune with Ghettochip</strong> across classic console architectures right in your browser.
+              <strong>Chiptune</strong> is more than a genre—it is a compound word built from <strong>chip</strong> and <strong>tune</strong>, and a brand name in its own right. Here, <strong>chip tuning</strong> means dialing raw programmable sound hardware directly to your ear: you will be able to <strong>chip tune with Chiptune</strong> across classic console architectures right in your browser.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <a
@@ -22,7 +22,7 @@ function ChipTuningPage() {
                 className="group inline-flex min-h-12 items-center justify-center gap-3 rounded-md bg-[#c7442c] px-5 font-bold text-[#fff9e9] shadow-[4px_4px_0_#9d3524] transition hover:translate-x-0.5 hover:translate-y-0.5 hover:shadow-[2px_2px_0_#9d3524]"
                 data-testid="link-chip-tuning-studio"
               >
-                <AudioLines size={18} /> Chip tune with Ghettochip{" "}
+                <AudioLines size={18} /> Chip tune with Chiptune{" "}
                 <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
               </a>
               <Link
@@ -59,9 +59,9 @@ function ChipTuningPage() {
           <div className="rounded-xl border border-[#222b3a] bg-[#263345] p-6 text-[#f8f2e7]">
             <Sparkles size={20} className="text-[#e9b94c]" />
             <span className="mono mt-4 block text-[10px] uppercase tracking-[.16em] text-[#e9b94c]">COMPOUND · CHIPTUNE</span>
-            <h2 className="mt-2 text-xl font-bold tracking-tight">Chip Tune with Ghettochip</h2>
+            <h2 className="mt-2 text-xl font-bold tracking-tight">Chip Tune with Chiptune</h2>
             <p className="mt-2 text-sm leading-6 text-[#d4d1c8]">
-              Brought together as one compound word—<strong>chiptune</strong>—Ghettochip turns vintage silicon into an instrument you can tune, sequence, and make your own.
+              Brought together as one compound word—<strong>chiptune</strong>—Chiptune turns vintage silicon into an instrument you can tune, sequence, and make your own.
             </p>
           </div>
         </div>
@@ -72,7 +72,7 @@ function ChipTuningPage() {
               <Radio size={13} /> READY TO DIAL IT IN
             </span>
             <h3 className="mt-2 text-2xl font-bold tracking-[-.04em] text-[#222b3a]">
-              You will be able to chip tune with Ghettochip.
+              You will be able to chip tune with Chiptune.
             </h3>
             <p className="mt-1 max-w-xl text-sm leading-6 text-[#62666a]">
               Jump straight into the browser workstation with the SNES SPC700 / S-DSP module unlocked, or explore additional chip modules in the catalog.
@@ -97,8 +97,8 @@ function ChipTuningPage() {
 
       <footer className="border-t border-[#d7cec0] bg-[#222b3a] px-5 py-6 text-[#d0cfc7]">
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <span className="mono text-[10px] uppercase tracking-[.16em]">GHETTOCHIP STUDIO / CHIP TUNING</span>
-          <span className="text-xs text-[#a9a9a3]">Compound chiptune—chip tune with Ghettochip.</span>
+          <span className="mono text-[10px] uppercase tracking-[.16em]">CHIPTUNE STUDIO / CHIP TUNING</span>
+          <span className="text-xs text-[#a9a9a3]">Compound chiptune—chip tune with Chiptune.</span>
         </div>
       </footer>
     </main>
