@@ -1,0 +1,89 @@
+name: Release desktop app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "artifacts/ghettochip-studio/desktop/**"
+      - ".github/workflows/release-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            label: Linux
+            platform: --linux
+          - os: windows-latest
+            label: Windows
+            platform: --win
+          - os: macos-latest
+            label: macOS
+            platform: --mac
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install desktop dependencies
+        working-directory: artifacts/ghettochip-studio/desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Build installers
+        working-directory: artifacts/ghettochip-studio/desktop
+        run: npx electron-builder ${{ matrix.platform }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.label }}
+          if-no-files-found: error
+          path: |
+            artifacts/ghettochip-studio/desktop/release/*.exe
+            artifacts/ghettochip-studio/desktop/release/*.dmg
+            artifacts/ghettochip-studio/desktop/release/*.zip
+            artifacts/ghettochip-studio/desktop/release/*.AppImage
+            artifacts/ghettochip-studio/desktop/release/*.deb
+            artifacts/ghettochip-studio/desktop/release/*.blockmap
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: version
+        name: Read desktop version
+        run: |
+          echo "version=$(node -p "require('./artifacts/ghettochip-studio/desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: chiptune-studio-v${{ steps.version.outputs.version }}
+          name: Chiptune Studio ${{ steps.version.outputs.version }}
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          body: |
+            Desktop build of Chiptune Studio for Windows, macOS and Linux.
+
+            - Runs fully offline. No account or sign-in is needed to make music.
+            - **Windows:** run the `.exe` installer. If SmartScreen warns, choose "More info" then "Run anyway".
+            - **macOS:** open the `.dmg` and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.
+            - **Linux:** run the `.AppImage` (mark it executable first) or install the `.deb`.
+          files: dist/*
