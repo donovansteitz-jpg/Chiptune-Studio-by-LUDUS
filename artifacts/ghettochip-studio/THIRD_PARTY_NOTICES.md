@@ -2,20 +2,24 @@
 
 ## snes-spc-arm / snes_spc
 
-This project includes the following source snapshot:
+This project ships a separately compiled WebAssembly build of the standalone
+`SPC_DSP` from `snes_spc 0.9.0`.
 
 - Upstream: <https://github.com/nathancassano/snes-spc-arm>
 - Component: standalone `SPC_DSP` from `snes_spc 0.9.0`
 - License: GNU Lesser General Public License (LGPL)
-- Integration: separately compiled WebAssembly module
+- Integration: separately compiled WebAssembly module, loaded at runtime
 
-The retained upstream source and notices are in
-`vendor/snes-spc-arm/snes_spc/`. The complete upstream license text is retained
-at `licenses/snes-spc-arm-license.txt`. The original `SPC_DSP` source is
-unmodified; the browser-facing C ABI wrapper is a separate file at
-`spc-source/native/spc_dsp_wasm_api.cpp`.
+The generated browser artifacts are `public/wasm/spc-dsp.js` and
+`public/wasm/spc-dsp.wasm`. The full upstream license text is kept at
+`public/licenses/snes-spc-arm-license.txt`.
 
-The generated browser artifacts are `wasm/spc-dsp.js` and
-`wasm/spc-dsp.wasm`. Corresponding source and the matching rebuild script are
-included in this project; see `SPC700_BUILD.md`. The workstation does not
-bundle game ROMs, BRR dumps, soundtrack data, or commercial game samples.
+**This repository snapshot does not include the upstream C source tree or the
+Emscripten build script.** The documentation in `SPC700_BUILD.md` describes the
+build layout. Before you redistribute the compiled module, provide the matching
+LGPL source and build script as the license requires, or replace the module with
+your own build. A link to the upstream project is not a substitute for the
+source at the version you ship.
+
+The workstation does not bundle game ROMs, BRR dumps, soundtrack data, or
+commercial game samples.

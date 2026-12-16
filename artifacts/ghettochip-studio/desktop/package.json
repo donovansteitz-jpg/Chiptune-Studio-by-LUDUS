@@ -1,7 +1,7 @@
 {
   "name": "chiptune-studio-desktop",
   "productName": "Chiptune Studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Chiptune Studio desktop app. Runs offline on Windows, macOS and Linux without an account.",
   "homepage": "https://github.com/donovansteitz-jpg/Chiptune-Studio-by-LUDUS",
   "desktopName": "chiptune-studio.desktop",
