@@ -37,7 +37,7 @@ const systemSeeds: SystemSeed[] = [
     name: "Super Nintendo",
     manufacturer: "Nintendo",
     chipsets: ["SPC700", "S-DSP"],
-    description: "The included SPC700 studio with BRR-aware S-DSP playback.",
+    description: "Verbatim S-DSP emulation in the SPC700 studio, with BRR-aware voices and echo.",
   },
   {
     id: "nes_2a03",
@@ -51,7 +51,7 @@ const systemSeeds: SystemSeed[] = [
     name: "Game Boy",
     manufacturer: "Nintendo",
     chipsets: ["LR35902 APU"],
-    description: "Two pulse channels, a wave channel, and the handheld noise unit.",
+    description: "Verbatim DMG APU emulation: two pulse channels, a wave channel, and the handheld noise unit.",
   },
   {
     id: "genesis_ym2612",

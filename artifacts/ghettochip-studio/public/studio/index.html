@@ -1145,6 +1145,16 @@
                 font-size: 8px;
                 padding: 3px 5px;
             }
+            .spc-toolbar select {
+                max-width: 132px;
+                padding: 2px 4px;
+                border: 1px solid var(--panel-border);
+                border-radius: 3px;
+                background: var(--btn-bg);
+                color: var(--text-main);
+                font-size: 8px;
+                font-weight: bold;
+            }
             .account-chip {
                 display: inline-flex;
                 align-items: center;
@@ -1707,12 +1717,18 @@
                             <option value="3">Pattern 4</option>
                         </select>
                     </div>
-                    <div class="spc-toolbar" title="Authentic S-DSP voice backend">
+                    <div class="spc-toolbar" id="chip-toolbar" title="Verbatim chip emulation backend">
+                        <label>SYSTEM
+                            <select id="sel-system" aria-label="Chip system" title="Switch the active chip emulator">
+                                <option value="snes_sdsp">SNES · S-DSP</option>
+                                <option value="gb_dmg">GAME BOY · DMG APU</option>
+                            </select>
+                        </label>
                         <span class="spc-led" id="spc-status">S-DSP · WARMING</span>
                         <label>VOL <input type="range" id="spc-master" min="0" max="1" step="0.05" value="0.85" /></label>
                         <label>ADSR <input type="range" id="spc-adsr" min="0" max="7" step="1" value="4" /></label>
                         <label>ECHO <input type="range" id="spc-echo" min="0" max="0.75" step="0.05" value="0.2" /></label>
-                        <button class="btn" id="btn-spc-reset" title="Reset S-DSP voice RAM and reload patches">RESET</button>
+                        <button class="btn" id="btn-spc-reset" title="Reset the active chip emulator">RESET</button>
                     </div>
                     <div class="workflow-toolbar">
                         <span
@@ -2248,6 +2264,7 @@
         </div>
 
         <script src="sound-patches.js"></script>
+        <script src="/gameboy-apu.js"></script>
         <script src="spc-runtime.js"></script>
         <script src="vsti-dsp.js"></script>
         <script src="/retro-processors.js"></script>
@@ -2555,6 +2572,7 @@
                 theme: themesList.includes(localStorage.getItem("ghettochip_theme"))
                     ? localStorage.getItem("ghettochip_theme")
                     : "sunrise",
+                system: "snes_sdsp",
                 bpm: 120,
                 lpf: 3200,
                 dist: 15,
@@ -2748,6 +2766,7 @@
                 });
                 return {
                     theme: "sunrise",
+                    system: normalizeSystem(state.system),
                     bpm: template.bpm,
                     lpf: 3200,
                     dist: 15,
@@ -3136,8 +3155,10 @@
                 document.getElementById("daw-scene").innerText = scene;
                 document.getElementById("daw-voices").innerText =
                     `${voiceCount} / 16 ARMED`;
-                document.getElementById("daw-render").innerText =
-                    state.tracks.some((track) =>
+                const system = currentChipSystem();
+                let renderPath = system.renderPath;
+                if (system.id === "snes_sdsp") {
+                    renderPath = state.tracks.some((track) =>
                         Object.values(track.fx?.vsti || {}).some(
                             (value) => Number(value) > 0,
                         ),
@@ -3150,7 +3171,47 @@
                                   Number(track.fx.retro.mix) > 0,
                           )
                           ? "RETRO CHIP → 32KHZ → BRR"
-                          : "32KHZ → BRR → S-DSP";
+                          : system.renderPath;
+                }
+                document.getElementById("daw-render").innerText = renderPath;
+            }
+
+            function syncChipSystemUi() {
+                const system = currentChipSystem();
+                const select = document.getElementById("sel-system");
+                if (select && select.value !== system.id) select.value = system.id;
+                const label = document.getElementById("spc-status");
+                const pool =
+                    audio && audio.system === system.id
+                        ? audio.activeChipPool()
+                        : null;
+                if (label && !(pool && !pool.disabled && pool.ready)) {
+                    label.innerText = system.warming;
+                    label.classList.remove("ready");
+                }
+            }
+
+            function setChipSystem(systemId) {
+                const next = normalizeSystem(systemId);
+                const changed = normalizeSystem(state.system) !== next;
+                state.system = next;
+                const system = currentChipSystem();
+                const select = document.getElementById("sel-system");
+                if (select && select.value !== system.id) select.value = system.id;
+                if (changed) {
+                    const label = document.getElementById("spc-status");
+                    if (label) {
+                        label.innerText = system.warming;
+                        label.classList.remove("ready");
+                    }
+                }
+                if (audio) audio.setSystem(next);
+                updateDawIdentity();
+                if (changed) {
+                    setWorkflowStatus(
+                        `SYSTEM · ${system.name.toUpperCase()} · VERBATIM CHIP`,
+                    );
+                }
             }
 
             function hasImportedAudio() {
@@ -3298,6 +3359,9 @@
                 state.patternOctaveOffsets = state.patternOctaveOffsets || state.patterns.map(() => ({}));
                 state.noteSettings = state.noteSettings || { key: 0, scale: "chromatic" };
                 state.spc = { master: 0.85, adsr: 4, echo: 0.2, ...(state.spc || {}) };
+                state.system = normalizeSystem(state.system);
+                if (audio) audio.setSystem(state.system);
+                syncChipSystemUi();
                 ensurePatternData();
                 document.documentElement.setAttribute("data-theme", themesList.includes(state.theme) ? state.theme : "sunrise");
                 updateThemeButtonText();
@@ -3801,6 +3865,29 @@
                 },
             });
 
+            const CHIP_SYSTEMS = {
+                snes_sdsp: {
+                    id: "snes_sdsp",
+                    name: "Super Nintendo S-DSP",
+                    renderPath: "32KHZ → BRR → S-DSP",
+                    warming: "S-DSP · WARMING",
+                },
+                gb_dmg: {
+                    id: "gb_dmg",
+                    name: "Game Boy DMG APU",
+                    renderPath: "4.19MHZ → DMG APU · 4 CH",
+                    warming: "DMG APU · WARMING",
+                },
+            };
+
+            function normalizeSystem(value) {
+                return value === "gb_dmg" ? "gb_dmg" : "snes_sdsp";
+            }
+
+            function currentChipSystem() {
+                return CHIP_SYSTEMS[normalizeSystem(state.system)];
+            }
+
             class Spc700Bus {
                 constructor(ctx, destination, callbacks = {}) {
                     this.ctx = ctx;
@@ -3812,6 +3899,7 @@
                     this.ready = false;
                     this.loading = true;
                     this.disabled = false;
+                    this.disposed = false;
                     this.events = [];
                     this.waitingTriggers = [];
                     this.pendingSamples = new Map();
@@ -3838,9 +3926,17 @@
                             throw new Error("S-DSP runtime loader is missing.");
                         }
 
-                        await this.ctx.audioWorklet.addModule(
-                            new URL("spc-audio-worklet.js", document.baseURI).href,
-                        );
+                        if (!this.ctx.__ludusPcmWorkletPromise) {
+                            this.ctx.__ludusPcmWorkletPromise =
+                                this.ctx.audioWorklet.addModule(
+                                    new URL(
+                                        "spc-audio-worklet.js",
+                                        document.baseURI,
+                                    ).href,
+                                );
+                        }
+                        await this.ctx.__ludusPcmWorkletPromise;
+                        if (this.disposed) return;
                         this.worklet = new AudioWorkletNode(
                             this.ctx,
                             "spc-pcm-output",
@@ -3859,6 +3955,10 @@
 
                         this.runtime = new window.SpcDspRuntime();
                         await this.runtime.initialize();
+                        if (this.disposed) {
+                            this.runtime.dispose();
+                            return;
+                        }
                         this.resetCore();
                         this.ready = true;
                         this.loading = false;
@@ -3873,6 +3973,7 @@
                         queued.forEach((event) => this.queueTrigger(event));
                         this.renderAhead();
                     } catch (error) {
+                        if (this.disposed) return;
                         this.loading = false;
                         this.disabled = true;
                         console.warn("S-DSP initialization failed:", error);
@@ -4359,7 +4460,9 @@
                 }
 
                 dispose() {
+                    this.disposed = true;
                     if (this.renderTimer) window.clearInterval(this.renderTimer);
+                    this.renderTimer = null;
                     this.worklet?.disconnect();
                     this.runtime?.dispose();
                 }
@@ -4462,17 +4565,70 @@
                     this.patchBuffers = new Map();
                     state.tracks.forEach((t) => this.initChannelNode(t.id));
                     this.updateFX();
-                    this.spc = new Spc700Pool(this.ctx, this.distortion, {
-                        onStatus: (message, ready) => {
-                            const label = document.getElementById("spc-status");
-                            if (label) {
-                                label.innerText = message;
-                                label.classList.toggle("ready", !!ready);
-                            }
-                            setWorkflowStatus(message);
-                        },
+                    this.system = normalizeSystem(state.system);
+                    this.spc = null;
+                    this.gb = null;
+                    this.startChipBackend();
+                }
+
+                startChipBackend() {
+                    const system = this.system;
+                    const onStatus = (message, ready) => {
+                        if (this.system !== system) return;
+                        const label = document.getElementById("spc-status");
+                        if (label) {
+                            label.innerText = message;
+                            label.classList.toggle("ready", !!ready);
+                        }
+                        setWorkflowStatus(message);
+                    };
+                    const callbacks = {
+                        onStatus,
                         onVoice: (trackId) => this.flashVoice(trackId),
-                    });
+                    };
+                    if (system === "gb_dmg") {
+                        const GbPool = window.GameBoyApu?.GbApuPool;
+                        if (typeof GbPool === "function") {
+                            this.gb = new GbPool(
+                                this.ctx,
+                                this.distortion,
+                                callbacks,
+                            );
+                            this.gb.updateSettings(state.spc?.master ?? 0.85);
+                        } else {
+                            onStatus("DMG APU · FALLBACK", false);
+                        }
+                    } else {
+                        this.spc = new Spc700Pool(
+                            this.ctx,
+                            this.distortion,
+                            callbacks,
+                        );
+                    }
+                }
+
+                activeChipPool() {
+                    return this.system === "gb_dmg" ? this.gb : this.spc;
+                }
+
+                usesChipBackend() {
+                    const pool = this.activeChipPool();
+                    return Boolean(pool && !pool.disabled);
+                }
+
+                setSystem(systemId) {
+                    const next = normalizeSystem(systemId);
+                    if (next === this.system) return;
+                    if (this.spc) {
+                        this.spc.dispose();
+                        this.spc = null;
+                    }
+                    if (this.gb) {
+                        this.gb.dispose();
+                        this.gb = null;
+                    }
+                    this.system = next;
+                    this.startChipBackend();
                 }
 
                 initChannelNode(id) {
@@ -4507,9 +4663,11 @@
                 }
                 updateSpcSettings() {
                     this.spc?.updateSettings();
+                    this.gb?.updateSettings(state.spc?.master ?? 0.85);
                 }
                 resetSpc() {
-                    this.spc?.reset();
+                    if (this.spc) this.spc.reset();
+                    if (this.gb) this.gb.reset();
                 }
                 registerCustomSample(id, buffer) {
                     this.spc?.registerSample(id, buffer);
@@ -4631,6 +4789,24 @@
                             `${track ? track.name : sound}: SOUND "${soundId}" NEEDS REPAIR`,
                             false,
                         );
+                        return;
+                    }
+                    if (
+                        this.system === "gb_dmg" &&
+                        this.gb &&
+                        !this.gb.disabled &&
+                        !customAudioBuffers[sound]
+                    ) {
+                        this.gb.queueTrigger({
+                            trackId: sound,
+                            soundId,
+                            time: t,
+                            pitch: pitchMod,
+                            params,
+                            volume: track ? track.vol : 0.7,
+                            pan: track ? track.pan : 0,
+                            fx: track?.fx || null,
+                        });
                         return;
                     }
                     const isCoreDspVoice =
@@ -6320,7 +6496,7 @@
             // --- SCHEDULER & PLAYHEAD UPDATER ---
             function scheduler() {
                 const lookAhead =
-                    audio?.spc && !audio.spc.disabled ? 0.22 : 0.1;
+                    audio && audio.usesChipBackend() ? 0.22 : 0.1;
                 while (nextNoteTime < audio.ctx.currentTime + lookAhead) {
                     scheduleStep(currentStep, currentBlock, nextNoteTime);
                     advanceNote();
@@ -6551,7 +6727,7 @@
                     if (!isSongMode) currentBlock = 0;
                     nextNoteTime =
                         audio.ctx.currentTime +
-                        (audio.spc && !audio.spc.disabled ? 0.12 : 0.05);
+                        (audio.usesChipBackend() ? 0.12 : 0.05);
                     scheduler();
                     btn.classList.add("active");
                     btn.innerHTML =
@@ -6989,6 +7165,8 @@
                 if (!audio) audio = new AudioEngine();
                 audio.resetSpc();
             };
+            document.getElementById("sel-system").onchange = (event) =>
+                setChipSystem(event.target.value);
 
             document.getElementById("sel-pattern").onchange = (e) => {
                 queuePattern(parseInt(e.target.value));
@@ -7181,6 +7359,7 @@
             applyRunnersSetting();
             renderFirstRunGuide();
             updateDawIdentity();
+            syncChipSystemUi();
             unlockAllDlc();
             loadPublicBeat().catch((error) => {
                 console.error(error);

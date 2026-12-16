@@ -21,5 +21,12 @@ LGPL source and build script as the license requires, or replace the module with
 your own build. A link to the upstream project is not a substitute for the
 source at the version you ship.
 
+## Game Boy DMG APU
+
+`public/gameboy-apu.js` is an original, register-level DMG APU emulator
+written for this project. It does not copy third-party emulator code. Hardware
+register and clock behavior follows the public GBdev Pan Docs documentation.
+See `GB_APU.md` for the emulation scope.
+
 The workstation does not bundle game ROMs, BRR dumps, soundtrack data, or
 commercial game samples.
