@@ -1,0 +1,54 @@
+name: sync-gb-release
+on:
+  workflow_dispatch:
+    inputs:
+      b64_1:
+        description: xz+base64 patch chunk 1
+        required: true
+      b64_2:
+        description: xz+base64 patch chunk 2
+        required: false
+        default: ''
+      b64_3:
+        description: xz+base64 patch chunk 3
+        required: false
+        default: ''
+      b64_4:
+        description: xz+base64 patch chunk 4
+        required: false
+        default: ''
+      b64_5:
+        description: xz+base64 patch chunk 5
+        required: false
+        default: ''
+      message:
+        description: commit message
+        required: true
+      remove_workflow:
+        description: remove this workflow in the commit
+        required: false
+        default: 'false'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        env:
+          B64_1: ${{ inputs.b64_1 }}
+          B64_2: ${{ inputs.b64_2 }}
+          B64_3: ${{ inputs.b64_3 }}
+          B64_4: ${{ inputs.b64_4 }}
+          B64_5: ${{ inputs.b64_5 }}
+          MSG: ${{ inputs.message }}
+          REMOVE: ${{ inputs.remove_workflow }}
+        run: |
+          printf '%s' "$B64_1$B64_2$B64_3$B64_4$B64_5" | base64 -d | xz -d > /tmp/part.patch
+          git apply --whitespace=nowarn /tmp/part.patch
+          if [ "$REMOVE" = "true" ]; then git rm -q .github/workflows/sync-gb-release.yml; fi
+          git add -A
+          printf '%s\n\n🤖 Generated with Codebuff\nCo-Authored-By: Codebuff <noreply@codebuff.com>\n' "$MSG" > /tmp/commit-msg
+          git -c user.name='Donovan Alexander Steitz' -c user.email='donovansteitz@users.noreply.github.com' commit -q -F /tmp/commit-msg
+          git push
