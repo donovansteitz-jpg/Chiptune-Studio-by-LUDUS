@@ -1,0 +1,34 @@
+name: sync-apply
+on:
+  workflow_dispatch:
+    inputs:
+      b64:
+        description: xz+base64 patch chunk
+        required: true
+      rm:
+        description: space-separated paths to remove
+        required: false
+        default: ''
+      part:
+        description: part label
+        required: false
+        default: '1'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply chunk
+        env:
+          B64: ${{ inputs.b64 }}
+          RM: ${{ inputs.rm }}
+          PART: ${{ inputs.part }}
+        run: |
+          printf '%s' "$B64" | base64 -d | xz -d > /tmp/part.patch
+          if [ -n "$RM" ]; then git rm -q -- $RM; fi
+          git apply --whitespace=nowarn /tmp/part.patch
+          git add -A
+          git -c user.name='Donovan Alexander Steitz' -c user.email='donovansteitz@users.noreply.github.com' commit -q -m "Remove login and payments, unlock everything, add anonymous share links ($PART)"
+          git push
