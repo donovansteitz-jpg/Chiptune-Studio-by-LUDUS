@@ -12,22 +12,37 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Apply prepared files
+      - name: Decode payload
+        working-directory: .github/desktop-prep
+        run: cat prep.b64.* | base64 -d > /tmp/prep.tar.xz
+
+      - name: Verify checksum
+        working-directory: .github/desktop-prep
+        run: sha256sum -c prep.sha256
+
+      - name: Extract archive
+        run: tar -xJf /tmp/prep.tar.xz
+
+      - name: Apply code patch
+        run: git apply --whitespace=nowarn changes.patch
+
+      - name: Apply lock patch
+        run: git apply --whitespace=nowarn lock.patch
+
+      - name: Stage changes
         run: |
           set -euo pipefail
-          cd .github/desktop-prep
-          cat prep.b64.* | base64 -d > /tmp/prep.tar.xz
-          sha256sum -c prep.sha256
-          cd "$GITHUB_WORKSPACE"
-          tar -xJf /tmp/prep.tar.xz
-          git apply --whitespace=nowarn changes.patch
-          git apply --whitespace=nowarn lock.patch
           rm -f changes.patch lock.patch
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git rm -r -q .github/desktop-prep .github/workflows/apply-prep.yml
-          git commit -m "Rebrand to Chiptune, add settings easter egg and offline desktop app"
-          git push origin HEAD:main
+
+      - name: Commit changes
+        run: git commit -m "Rebrand to Chiptune, add settings easter egg and offline desktop app"
+
+      - name: Push to main
+        run: git push origin HEAD:main
