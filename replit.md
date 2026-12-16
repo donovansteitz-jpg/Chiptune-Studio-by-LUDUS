@@ -1,45 +1,84 @@
-# [Project name]
+# Ghettochip Studio
 
-_Replace the heading above with the project's name, and this line with one sentence describing what this app does for users._
+A browser chiptune workstation: a storefront that shows every system and sound
+pack, a full sequencer in `public/studio/`, and a KaiOS-style pocket edition.
+There are no accounts and no payments. Everything is unlocked for everyone.
 
 ## Run & Operate
 
-- `pnpm --filter @workspace/api-server run dev` — run the API server (port 5000)
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from the OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- Required env: `DATABASE_URL` — Postgres connection string
+```bash
+pnpm install                 # requires pnpm 10 (pinned in package.json)
+cp .env.example .env         # set DATABASE_URL and CORS_ORIGIN
+pnpm --filter @workspace/api-server run dev        # API on PORT (default 8080)
+pnpm --filter @workspace/ghettochip-studio run dev # storefront on PORT (default 3000)
+pnpm run typecheck           # all packages
+pnpm run build               # typecheck + build every package
+pnpm run db:push             # apply schema changes to DATABASE_URL
+pnpm --filter @workspace/api-spec run codegen      # regenerate clients from the OpenAPI spec
+```
+
+## Deploy
+
+- **Storefront**: `pnpm --filter @workspace/ghettochip-studio run build` writes
+  `artifacts/ghettochip-studio/dist/public`. Host that folder on any static host.
+  `firebase.json` is wired for Firebase Hosting and rewrites `/beat/**` to the
+  studio document so share links resolve.
+- **API**: `render.yaml` builds and runs `artifacts/api-server`. Set
+  `DATABASE_URL` and `CORS_ORIGIN` in the host panel. `GET /api/health` is the
+  readiness probe.
+- When the storefront and the API have different origins, set
+  `VITE_API_BASE_URL` for the React pages and the
+  `<meta name="ghettochip-api-base">` value in
+  `public/studio/index.html` for the workstation.
 
 ## Stack
 
-- pnpm workspaces, Node.js 24, TypeScript 5.9
-- API: Express 5
-- DB: PostgreSQL + Drizzle ORM
-- Validation: Zod (`zod/v4`), `drizzle-zod`
-- API codegen: Orval (from OpenAPI spec)
-- Build: esbuild (CJS bundle)
+- pnpm workspaces, Node 24, TypeScript 5.9
+- Storefront: React 19, Vite, Tailwind 4, wouter, TanStack Query
+- API: Express 5, Drizzle ORM on PostgreSQL, pino
+- Contracts: OpenAPI (`lib/api-spec/openapi.yaml`) → Orval clients
+  (`lib/api-client-react`, `lib/api-zod`)
+- Studio: a standalone document plus AudioWorklet/WASM modules in
+  `artifacts/ghettochip-studio/public/`
 
 ## Where things live
 
-_Populate as you build — short repo map plus pointers to the source-of-truth file for DB schema, API contracts, theme files, etc._
+- `artifacts/ghettochip-studio/src/pages` — storefront routes
+- `artifacts/ghettochip-studio/public/studio/index.html` — the workstation
+- `artifacts/api-server/src/routes` — health, catalog, share links
+- `artifacts/api-server/src/lib/dlc-catalog.ts` — the one catalog source
+- `lib/db/src/schema` — tables: `published_beats` (and the legacy
+  `dlc_entitlements` table, kept so old rows are not dropped)
 
 ## Architecture decisions
 
-_Populate as you build — non-obvious choices a reader couldn't infer from the code (3-5 bullets)._
+- No identity anywhere. The catalog marks every system `baseIncluded` and every
+  pack free, so no entitlement check is needed to open a sound.
+- A published beat returns a one-time manage token. The browser keeps it in
+  `localStorage`; only its SHA-256 hash is stored next to the beat. Deleting a
+  link needs that token, which replaces the login-based ownership check.
+- Publishing needs no account, so it is limited per client address (20 new links
+  per hour) and per project size (8 MB).
+- Published beats store the whole studio project as JSON. Remix lineage is a
+  self-reference on `source_slug`; the public endpoint walks up to six ancestors.
+- The studio is a plain HTML page served from `public/`, so share links render it
+  directly instead of booting the React bundle.
 
 ## Product
 
-_Describe the high-level user-facing capabilities of this app once they exist._
-
-## User preferences
-
-_Populate as you build — explicit user instructions worth remembering across sessions._
+- Storefront: landing page, catalog with search, KaiOS pocket edition, chip
+  tuning explainer.
+- Workstation: SNES SPC700/S-DSP sequencer, every system module and sound pack,
+  publish and remix share links, WAV export.
+- Pocket edition: 16-step pattern, D-pad and keypad control.
 
 ## Gotchas
 
-_Populate as you build — sharp edges, "always run X before Y" rules._
-
-## Pointers
-
-- See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details
+- `pnpm-lock.yaml` is generated with pnpm 10. A mismatch fails
+  `--frozen-lockfile` in CI.
+- Without `DATABASE_URL` the API starts but the health check returns 503 and
+  share links fail. The catalog still works.
+- `POST /api/beats` accepts projects up to 8 MB. Imported audio is stored only
+  when the producer ticks the consent box in the publish dialog.
+- The S-DSP WebAssembly module ships as a binary. See `SPC700_BUILD.md` and
+  `THIRD_PARTY_NOTICES.md` before you redistribute it.
