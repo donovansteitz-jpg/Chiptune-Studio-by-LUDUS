@@ -25,7 +25,7 @@ export function SystemCard({ system, index = 0 }: { system: RetroSystemProduct; 
           <span className="mono block text-[10px] uppercase tracking-[.12em] text-[#8b8072]">Sound module</span>
           <strong className="mt-1 block text-xl tracking-tight text-[#222b3a]">Included</strong>
         </div>
-        <a href="/studio/" className="inline-flex items-center gap-1.5 rounded-md border border-[#a9c0a9] px-3 py-2 text-xs font-semibold text-[#426c57] transition hover:bg-[#e5efe4]" data-testid={`link-open-system-${system.id}`}>
+        <a href={`/studio/?system=${encodeURIComponent(system.id)}`} className="inline-flex items-center gap-1.5 rounded-md border border-[#a9c0a9] px-3 py-2 text-xs font-semibold text-[#426c57] transition hover:bg-[#e5efe4]" data-testid={`link-open-system-${system.id}`}>
           <Check size={14} /> Use it
         </a>
       </div>

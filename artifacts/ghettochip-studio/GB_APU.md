@@ -56,7 +56,9 @@ playback path. If the emulator cannot start, playback falls back to the
 procedural patch bank and the status LED reports `DMG APU · FALLBACK`.
 
 The Super Nintendo option in the same switcher uses the existing WASM S-DSP
-path (`SPC700_BUILD.md`).
+path (`SPC700_BUILD.md`). The NES option uses the original 2A03 APU core
+described in `NES_APU.md`. The other six chip systems use the original cores
+described in `RETRO_CHIPS.md`.
 
 ## Not modeled
 

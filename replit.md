@@ -68,8 +68,10 @@ pnpm --filter @workspace/api-spec run codegen      # regenerate clients from the
 
 - Storefront: landing page, catalog with search, KaiOS pocket edition, chip
   tuning explainer.
-- Workstation: SNES SPC700/S-DSP sequencer, every system module and sound pack,
-  publish and remix share links, WAV export.
+- Workstation: ten chip backends (SNES S-DSP, NES 2A03, Game Boy DMG, Genesis
+  YM2612 + PSG, Master System SN76489, PC Engine HuC6280, C64 SID, Atari POKEY,
+  MSX / ZX AY-3-8910, Arcade YM2151), every system module and sound pack, publish
+  and remix share links, WAV export.
 - Pocket edition: 16-step pattern, D-pad and keypad control.
 
 ## Gotchas

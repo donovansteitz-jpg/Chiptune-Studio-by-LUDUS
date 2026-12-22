@@ -45,50 +45,35 @@
     } catch {}
   }
 
+  // Every module and pack is included, matching the catalog and the main
+  // studio. The API stays for older saved data and external callers.
   const LudusPaywall = {
     state: loadUnlocked(),
-    isSystemUnlocked(id) {
-      if (!id || id === "snes_sdsp" || (SYSTEM_PRICES_CENTS[id] ?? 399) === 0) return true;
-      return this.state.systems.includes(id);
+    isSystemUnlocked() {
+      return true;
     },
-    isPackUnlocked(id) {
-      if (!id) return true;
-      if ((PACK_PRICES_CENTS[id] ?? 100) === 0) return true;
-      return this.state.packs.includes(id);
+    isPackUnlocked() {
+      return true;
     },
     unlockSystem(id) {
-      if (!this.state.systems.includes(id)) {
+      if (id && !this.state.systems.includes(id)) {
         this.state.systems.push(id);
         saveUnlocked(this.state);
       }
     },
     unlockPack(id) {
-      if (!this.state.packs.includes(id)) {
+      if (id && !this.state.packs.includes(id)) {
         this.state.packs.push(id);
         saveUnlocked(this.state);
       }
     },
-    promptUnlockSystem(id, label) {
-      const price = ((SYSTEM_PRICES_CENTS[id] ?? 399) / 100).toFixed(2);
-      const ok = window.confirm(
-        `Paywall: Unlock ${label || id} system module for $${price}?\n\nClick OK to unlock locally for testing (connect Stripe Checkout in production for live charges).`
-      );
-      if (ok) {
-        this.unlockSystem(id);
-        return true;
-      }
-      return false;
+    promptUnlockSystem(id) {
+      this.unlockSystem(id);
+      return true;
     },
-    promptUnlockPack(id, label) {
-      const price = ((PACK_PRICES_CENTS[id] ?? 100) / 100).toFixed(2);
-      const ok = window.confirm(
-        `Paywall: Unlock ${label || id} sample pack for $${price}?\n\nClick OK to unlock locally for testing (connect Stripe Checkout in production for live charges).`
-      );
-      if (ok) {
-        this.unlockPack(id);
-        return true;
-      }
-      return false;
+    promptUnlockPack(id) {
+      this.unlockPack(id);
+      return true;
     },
   };
 

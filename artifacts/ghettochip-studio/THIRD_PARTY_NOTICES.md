@@ -28,5 +28,23 @@ written for this project. It does not copy third-party emulator code. Hardware
 register and clock behavior follows the public GBdev Pan Docs documentation.
 See `GB_APU.md` for the emulation scope.
 
+## NES 2A03 APU
+
+`public/nes-apu.js` is an original, register-level NTSC 2A03 APU emulator
+written for this project. It does not copy third-party emulator code.
+Hardware register, frame-counter, and mixer behavior follows the public
+NESdev Wiki documentation. The DMC kick sample is generated procedurally at
+run time from a mathematical model. See `NES_APU.md` for the emulation scope.
+
+## Extra retro chip models
+
+`public/retro-chips.js` contains original SN76489, AY-3-8910, POKEY, HuC6280,
+SID 6581, YM2612-style, and YM2151-style audio models written for this project.
+They do not copy third-party emulator code, ROM data, or commercial sound
+samples. Register and clock behavior follows public hardware documentation;
+the FM chips use an original four-operator engine with the standard algorithm
+layouts, per-operator envelopes, LFO registers and timers. See
+`RETRO_CHIPS.md` for the emulation scope.
+
 The workstation does not bundle game ROMs, BRR dumps, soundtrack data, or
 commercial game samples.

@@ -1476,6 +1476,842 @@
                 font-size: 8px;
                 color: var(--text-muted);
             }
+
+            /* ------------------------------------------------------------------
+             * SLEEK UI LAYER
+             * A modern console skin layered over the existing theme tokens.
+             * ------------------------------------------------------------------ */
+            :root {
+                --ui-radius-sm: 7px;
+                --ui-radius-md: 10px;
+                --ui-radius-lg: 14px;
+                --ui-hairline: color-mix(in srgb, var(--panel-border) 62%, transparent);
+                --ui-raised: color-mix(in srgb, var(--btn-bg) 82%, transparent);
+                --ui-inset: color-mix(in srgb, var(--btn-bg) 46%, transparent);
+                --accent-purple: #8b5cf6;
+            }
+
+            body {
+                padding: 10px;
+                font-family: "Segoe UI Variable Text", "Segoe UI", system-ui,
+                    -apple-system, "Helvetica Neue", Arial, sans-serif;
+                -webkit-font-smoothing: antialiased;
+                text-rendering: optimizeLegibility;
+                background-color: var(--bg-dark);
+                background-image:
+                    radial-gradient(
+                        460px circle at var(--pointer-x, 50vw) var(--pointer-y, 24vh),
+                        color-mix(in srgb, var(--accent-cyan) 9%, transparent),
+                        transparent 72%
+                    ),
+                    radial-gradient(
+                        900px 520px at 88% -12%,
+                        color-mix(in srgb, var(--accent-cyan) 22%, transparent),
+                        transparent 66%
+                    ),
+                    radial-gradient(
+                        760px 520px at 0% 112%,
+                        color-mix(in srgb, var(--accent-pink) 14%, transparent),
+                        transparent 72%
+                    ),
+                    linear-gradient(
+                        160deg,
+                        color-mix(in srgb, var(--bg-dark) 84%, #000) 0%,
+                        var(--bg-dark) 58%,
+                        color-mix(in srgb, var(--bg-dark) 86%, #000) 100%
+                    );
+                background-attachment: fixed;
+                scrollbar-width: thin;
+                scrollbar-color: color-mix(in srgb, var(--panel-border) 78%, transparent)
+                    transparent;
+            }
+
+            *::-webkit-scrollbar {
+                width: 10px;
+                height: 10px;
+            }
+            *::-webkit-scrollbar-track {
+                background: transparent;
+            }
+            *::-webkit-scrollbar-thumb {
+                background: color-mix(in srgb, var(--panel-border) 78%, transparent);
+                border: 3px solid transparent;
+                border-radius: 999px;
+                background-clip: content-box;
+            }
+            *::-webkit-scrollbar-thumb:hover {
+                background: color-mix(in srgb, var(--accent-cyan) 50%, var(--panel-border));
+                border: 3px solid transparent;
+                background-clip: content-box;
+            }
+
+            .panel {
+                margin-bottom: 8px;
+                border: 1px solid var(--ui-hairline);
+                border-radius: var(--ui-radius-lg);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--panel-bg) 97%, white),
+                    var(--panel-bg)
+                );
+                box-shadow:
+                    0 1px 0 color-mix(in srgb, white 16%, transparent) inset,
+                    0 14px 36px rgba(2, 6, 23, 0.22);
+            }
+            .panel-header {
+                padding: 9px 14px;
+                border-bottom: 1px solid
+                    color-mix(in srgb, var(--panel-border) 48%, transparent);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--btn-bg) 44%, transparent),
+                    transparent
+                );
+                color: color-mix(in srgb, var(--text-muted) 76%, var(--text-main));
+                font-size: 9.5px;
+                font-weight: 800;
+                letter-spacing: 0.11em;
+                text-transform: uppercase;
+            }
+
+            .transport-bar {
+                gap: 9px 8px;
+                padding: 10px 14px;
+            }
+            .brand {
+                gap: 8px;
+                font-size: 16px;
+                letter-spacing: 0.1em;
+                text-shadow: 0 1px 12px
+                    color-mix(in srgb, var(--accent-orange) 35%, transparent);
+            }
+            .brand span {
+                padding: 3px 7px;
+                border: 1px solid
+                    color-mix(in srgb, var(--accent-orange) 45%, transparent);
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--accent-orange) 12%, transparent);
+                color: color-mix(in srgb, var(--accent-orange) 82%, var(--text-main));
+                font-size: 8px;
+                letter-spacing: 0.14em;
+            }
+            .btn-group {
+                gap: 5px;
+                padding-right: 9px;
+                border-right: 1px solid
+                    color-mix(in srgb, var(--panel-border) 38%, transparent);
+            }
+            .btn {
+                padding: 7px 11px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 68%, transparent);
+                border-radius: 8px;
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--btn-bg) 95%, white 5%),
+                    var(--btn-bg)
+                );
+                color: var(--text-main);
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 0.035em;
+                box-shadow:
+                    0 1px 0 color-mix(in srgb, white 18%, transparent) inset,
+                    0 1px 3px rgba(2, 6, 23, 0.1);
+            }
+            .btn:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 62%, transparent);
+                background: color-mix(in srgb, var(--btn-hover) 86%, var(--btn-bg));
+                color: var(--text-main);
+                box-shadow:
+                    0 1px 0 color-mix(in srgb, white 20%, transparent) inset,
+                    0 5px 14px rgba(2, 6, 23, 0.16);
+            }
+            .btn:active {
+                background: var(--btn-hover);
+                box-shadow: 0 1px 2px rgba(2, 6, 23, 0.12) inset;
+            }
+            .btn-play {
+                border-color: color-mix(in srgb, var(--accent-green) 46%, var(--panel-border));
+                background: color-mix(in srgb, var(--accent-green) 15%, var(--btn-bg));
+                color: color-mix(in srgb, var(--accent-green) 68%, var(--text-main));
+            }
+            .btn-play:hover {
+                border-color: var(--accent-green);
+                background: color-mix(in srgb, var(--accent-green) 24%, var(--btn-bg));
+                color: color-mix(in srgb, var(--accent-green) 62%, var(--text-main));
+            }
+            .btn-play.active {
+                border-color: color-mix(in srgb, var(--accent-green) 55%, white);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--accent-green) 84%, white),
+                    var(--accent-green)
+                );
+                color: #06130b;
+                box-shadow:
+                    0 0 0 1px color-mix(in srgb, var(--accent-green) 45%, transparent),
+                    0 0 20px color-mix(in srgb, var(--accent-green) 42%, transparent);
+            }
+            .btn-rec {
+                border-color: color-mix(in srgb, var(--accent-red) 42%, var(--panel-border));
+                background: color-mix(in srgb, var(--accent-red) 12%, var(--btn-bg));
+                color: color-mix(in srgb, var(--accent-red) 76%, var(--text-main));
+            }
+            .btn-rec:hover {
+                border-color: var(--accent-red);
+                background: color-mix(in srgb, var(--accent-red) 22%, var(--btn-bg));
+                color: var(--accent-red);
+            }
+            .btn-rec.active {
+                background: var(--accent-red);
+                color: white;
+                border-color: color-mix(in srgb, var(--accent-red) 55%, white);
+            }
+            .btn-library {
+                border-color: color-mix(in srgb, var(--accent-yellow) 55%, var(--panel-border));
+                background: color-mix(in srgb, var(--accent-yellow) 18%, var(--btn-bg));
+                color: color-mix(in srgb, var(--accent-yellow) 48%, var(--text-main));
+            }
+            .btn-library:hover {
+                border-color: var(--accent-yellow);
+                background: color-mix(in srgb, var(--accent-yellow) 34%, var(--btn-bg));
+                color: var(--text-main);
+            }
+            .btn-dlc {
+                border-color: color-mix(in srgb, var(--accent-pink) 48%, var(--panel-border));
+                background: color-mix(in srgb, var(--accent-pink) 15%, var(--btn-bg));
+                color: color-mix(in srgb, var(--accent-pink) 72%, var(--text-main));
+            }
+            .btn-dlc:hover {
+                border-color: var(--accent-pink);
+                background: color-mix(in srgb, var(--accent-pink) 26%, var(--btn-bg));
+                color: var(--text-main);
+            }
+            .btn-glitch {
+                border-color: color-mix(in srgb, var(--accent-pink) 40%, var(--panel-border));
+            }
+            .btn-glitch.active {
+                background: var(--accent-pink);
+                color: white;
+            }
+            #viz-canvas {
+                width: 82px;
+                height: 26px;
+                border: 1px solid var(--ui-hairline);
+                border-radius: 8px;
+                box-shadow: 0 1px 0 color-mix(in srgb, white 12%, transparent) inset;
+            }
+
+            .mode-toggle {
+                gap: 2px;
+                padding: 2px;
+                border: 1px solid var(--ui-hairline);
+                border-radius: 999px;
+                background: var(--ui-inset);
+            }
+            .mode-toggle div {
+                padding: 4px 10px;
+                border-radius: 999px;
+                font-size: 9.5px;
+                letter-spacing: 0.05em;
+                transition:
+                    background 0.16s ease,
+                    color 0.16s ease,
+                    box-shadow 0.16s ease;
+            }
+            .mode-toggle div.active {
+                background: var(--accent-orange);
+                color: white;
+                box-shadow: 0 2px 9px
+                    color-mix(in srgb, var(--accent-orange) 42%, transparent);
+            }
+
+            .knob-row {
+                gap: 8px 10px;
+            }
+            .knob label {
+                color: color-mix(in srgb, var(--text-muted) 88%, var(--text-main));
+                font-size: 9px;
+                letter-spacing: 0.055em;
+            }
+            .knob input {
+                width: 56px;
+            }
+            select {
+                padding: 5px 9px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 68%, transparent);
+                border-radius: 7px;
+                background: var(--btn-bg);
+                color: var(--text-main);
+                font-family: inherit;
+                font-size: 10px;
+                font-weight: 600;
+                box-shadow: 0 1px 2px rgba(2, 6, 23, 0.06);
+            }
+            select:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+            }
+            input[type="range"] {
+                accent-color: var(--accent-cyan);
+                cursor: pointer;
+            }
+            input:not([type="range"]):not([type="checkbox"]):not([type="file"]),
+            textarea {
+                padding: 7px 9px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 68%, transparent);
+                border-radius: 7px;
+                background: var(--btn-bg);
+                color: var(--text-main);
+                font: inherit;
+                font-size: 11px;
+            }
+            :focus-visible {
+                outline: 2px solid var(--accent-cyan);
+                outline-offset: 2px;
+            }
+
+            .spc-toolbar {
+                order: 20;
+                flex: 1 1 100%;
+                width: 100%;
+                max-width: none;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 8px 12px;
+                padding: 8px 11px;
+                border: 1px solid var(--ui-hairline);
+                border-radius: var(--ui-radius-md);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--btn-bg) 70%, transparent),
+                    color-mix(in srgb, var(--btn-bg) 42%, transparent)
+                );
+                box-shadow:
+                    0 1px 0 color-mix(in srgb, white 16%, transparent) inset,
+                    0 3px 12px rgba(2, 6, 23, 0.08);
+                font-size: 9px;
+            }
+            .spc-toolbar label {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                color: color-mix(in srgb, var(--text-muted) 88%, var(--text-main));
+                font-size: 8.5px;
+                font-weight: 700;
+                letter-spacing: 0.06em;
+                white-space: nowrap;
+            }
+            .spc-toolbar select {
+                max-width: 268px;
+                width: auto;
+                padding: 5px 8px;
+                border-radius: 7px;
+                font-size: 10px;
+                font-weight: 700;
+            }
+            .spc-toolbar input[type="range"] {
+                width: 60px;
+            }
+            .spc-toolbar .btn {
+                padding: 5px 11px;
+                border-radius: 7px;
+                font-size: 9px;
+            }
+            .spc-led {
+                order: 1;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                margin-right: auto;
+                padding: 4px 10px;
+                border: 1px solid
+                    color-mix(in srgb, var(--accent-yellow) 42%, transparent);
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--accent-yellow) 10%, transparent);
+                color: color-mix(in srgb, var(--accent-yellow) 64%, var(--text-main));
+                font-size: 8.5px;
+                font-weight: 800;
+                letter-spacing: 0.04em;
+                text-shadow: none;
+                white-space: nowrap;
+            }
+            .spc-led::before {
+                content: "";
+                width: 6px;
+                height: 6px;
+                flex: 0 0 auto;
+                border-radius: 50%;
+                background: currentColor;
+                box-shadow: 0 0 8px currentColor;
+            }
+            .spc-led.ready {
+                border-color: color-mix(in srgb, var(--accent-green) 42%, transparent);
+                background: color-mix(in srgb, var(--accent-green) 10%, transparent);
+                color: var(--accent-green);
+                text-shadow: none;
+            }
+
+            .workflow-toolbar {
+                gap: 5px;
+                margin-top: 6px;
+            }
+            .workflow-toolbar .btn {
+                padding: 4px 7px;
+                border-radius: 6px;
+                font-size: 8px;
+            }
+            .workflow-toolbar input[type="range"] {
+                accent-color: var(--accent-yellow);
+            }
+            .status-bar {
+                padding: 4px 9px;
+                border: 1px solid
+                    color-mix(in srgb, var(--accent-cyan) 34%, var(--panel-border));
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
+                color: color-mix(in srgb, var(--accent-cyan) 68%, var(--text-main));
+                font-size: 8.5px;
+            }
+
+            .first-run-guide {
+                padding: 11px 14px;
+                border-left: 4px solid var(--accent-cyan);
+                border-radius: var(--ui-radius-lg);
+                background: linear-gradient(
+                    110deg,
+                    color-mix(in srgb, var(--accent-cyan) 14%, var(--panel-bg)),
+                    var(--panel-bg) 62%
+                );
+            }
+            .first-run-copy strong {
+                font-size: 11.5px;
+                letter-spacing: 0.04em;
+            }
+            .first-run-copy span {
+                font-size: 9.5px;
+                line-height: 1.45;
+            }
+            .guide-step {
+                padding: 3px 7px;
+                border-radius: 999px;
+                font-size: 7.5px;
+                letter-spacing: 0.04em;
+            }
+
+            .daw-identity-strip {
+                gap: 8px;
+                padding: 8px 10px;
+            }
+            .daw-readout {
+                padding: 8px 10px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 42%, transparent);
+                border-radius: 9px;
+                background: color-mix(in srgb, var(--btn-bg) 50%, transparent);
+            }
+            .daw-readout small {
+                font-size: 7px;
+                letter-spacing: 0.12em;
+            }
+            .daw-readout strong {
+                margin-top: 3px;
+                color: var(--text-main);
+                font-size: 10px;
+                letter-spacing: 0.015em;
+            }
+            .daw-readout:nth-child(4) strong {
+                color: color-mix(in srgb, var(--accent-cyan) 82%, var(--text-main));
+            }
+
+            .timeline-grid {
+                gap: 4px;
+                padding: 9px 12px;
+            }
+            .tl-ruler-label,
+            .tl-label {
+                width: 72px;
+                font-size: 9px;
+                letter-spacing: 0.05em;
+            }
+            .tl-ruler-num,
+            .tl-block {
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 54%, transparent);
+                border-radius: 5px;
+            }
+            .tl-ruler-num {
+                background: var(--ui-raised);
+                font-size: 8.5px;
+            }
+            .tl-ruler-num.active {
+                border-color: transparent;
+                background: var(--accent-orange);
+                box-shadow: 0 2px 10px
+                    color-mix(in srgb, var(--accent-orange) 46%, transparent);
+            }
+            .tl-block {
+                background: color-mix(in srgb, var(--step-off-2) 82%, var(--panel-bg));
+            }
+            .tl-block:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+            }
+            .tl-block.active {
+                border-color: color-mix(in srgb, var(--accent-cyan) 42%, white);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--accent-cyan) 78%, white),
+                    var(--accent-cyan)
+                );
+                box-shadow: 0 0 9px
+                    color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+            }
+            .tl-block.chain-current {
+                border-color: transparent;
+                background: var(--accent-orange);
+            }
+
+            .tracks-area {
+                padding: 10px 12px;
+            }
+            .track-row {
+                gap: 6px;
+                margin-bottom: 6px;
+            }
+            .track-info {
+                padding: 4px 5px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 56%, transparent);
+                border-left: 3px solid var(--accent-cyan);
+                border-radius: 8px;
+                background: var(--ui-raised);
+                box-shadow: 0 1px 3px rgba(2, 6, 23, 0.08);
+            }
+            .track-row.voice-active .track-info {
+                box-shadow: 0 0 14px
+                    color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+            }
+            .track-mix {
+                padding: 4px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 46%, transparent);
+                border-radius: 7px;
+                background: var(--ui-inset);
+            }
+            .step-btn {
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 44%, transparent);
+                border-radius: 4px;
+            }
+            .step-btn.group-a {
+                background: color-mix(in srgb, var(--step-off-1) 84%, var(--panel-bg));
+            }
+            .step-btn.group-b {
+                background: color-mix(in srgb, var(--step-off-2) 84%, var(--panel-bg));
+            }
+            .step-btn:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 60%, transparent);
+                box-shadow: 0 2px 6px rgba(2, 6, 23, 0.18);
+            }
+            .step-btn.active {
+                border-color: color-mix(in srgb, var(--accent-orange) 45%, white);
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--accent-orange) 80%, white),
+                    var(--accent-orange)
+                ) !important;
+                box-shadow: 0 0 9px
+                    color-mix(in srgb, var(--accent-orange) 62%, transparent);
+            }
+            .add-channel-row {
+                gap: 8px;
+                margin-top: 10px;
+            }
+            .add-channel-btn {
+                height: 30px;
+                padding: 0 12px;
+                border: 1px solid color-mix(in srgb, var(--accent-cyan) 55%, white);
+                border-radius: 8px;
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--accent-cyan) 84%, white),
+                    var(--accent-cyan)
+                );
+                box-shadow: 0 3px 10px
+                    color-mix(in srgb, var(--accent-cyan) 28%, transparent);
+                font-size: 9px;
+                letter-spacing: 0.04em;
+            }
+            .add-channel-btn:hover {
+                filter: brightness(1.06);
+            }
+            .indicator-strip-row {
+                border-top-color: color-mix(in srgb, var(--panel-border) 42%, transparent);
+            }
+            .ind-dot {
+                height: 5px;
+                border: none;
+                border-radius: 999px;
+                background: color-mix(in srgb, var(--step-off-2) 84%, var(--panel-bg));
+            }
+            .ind-dot.active {
+                background: var(--accent-orange);
+                box-shadow: 0 0 8px
+                    color-mix(in srgb, var(--accent-orange) 65%, transparent);
+            }
+
+            .chain-help {
+                color: var(--text-muted);
+                font-size: 10px;
+                line-height: 1.48;
+            }
+            #project-label {
+                max-width: 180px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                font-size: 9px;
+                letter-spacing: 0.045em;
+                color: color-mix(in srgb, var(--text-muted) 80%, var(--text-main));
+            }
+
+            .modal-overlay {
+                padding: 16px;
+                background: rgba(3, 7, 18, 0.68);
+                -webkit-backdrop-filter: blur(9px);
+                backdrop-filter: blur(9px);
+            }
+            .modal-content {
+                max-height: 88vh;
+                padding: 14px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 68%, transparent);
+                border-radius: 16px;
+                background: linear-gradient(
+                    180deg,
+                    color-mix(in srgb, var(--panel-bg) 97%, white),
+                    var(--panel-bg)
+                );
+                box-shadow:
+                    0 32px 90px rgba(0, 0, 0, 0.55),
+                    0 1px 0 color-mix(in srgb, white 14%, transparent) inset;
+            }
+            .modal-content > .panel-header {
+                margin: -14px -14px 12px;
+                padding: 12px 14px;
+                border-radius: 16px 16px 0 0;
+            }
+            .modal-scroll-area {
+                max-height: 74vh;
+                padding: 2px 4px 4px;
+            }
+            .icon-btn-close {
+                width: 28px;
+                height: 28px;
+                border: 1px solid
+                    color-mix(in srgb, var(--accent-red) 42%, var(--panel-border));
+                border-radius: 8px;
+                background: color-mix(in srgb, var(--accent-red) 10%, transparent);
+                color: var(--accent-red);
+                font-size: 11px;
+            }
+            .icon-btn-close:hover {
+                background: var(--accent-red);
+                color: white;
+                opacity: 1;
+            }
+            .lib-tabs {
+                gap: 6px;
+                margin-bottom: 12px;
+                padding-bottom: 9px;
+                border-bottom-color: color-mix(in srgb, var(--panel-border) 48%, transparent);
+            }
+            .lib-tab {
+                padding: 7px 12px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 55%, transparent);
+                border-radius: 999px;
+                background: var(--ui-raised);
+                font-size: 10px;
+            }
+            .lib-tab:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+                color: var(--text-main);
+            }
+            .lib-tab.active {
+                border-color: transparent;
+                background: var(--accent-orange);
+                box-shadow: 0 3px 12px
+                    color-mix(in srgb, var(--accent-orange) 38%, transparent);
+                color: white;
+            }
+            .lib-grid {
+                gap: 10px;
+            }
+            .lib-card {
+                gap: 7px;
+                padding: 11px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 55%, transparent);
+                border-radius: 12px;
+                background: color-mix(in srgb, var(--btn-bg) 86%, var(--panel-bg));
+                box-shadow: 0 1px 3px rgba(2, 6, 23, 0.07);
+            }
+            .lib-card:hover {
+                border-color: color-mix(in srgb, var(--accent-cyan) 58%, transparent);
+                box-shadow: 0 10px 24px rgba(2, 6, 23, 0.16);
+            }
+            .lib-card strong {
+                font-size: 11.5px;
+                letter-spacing: 0.015em;
+            }
+            .lib-card small {
+                color: var(--text-muted);
+                font-size: 9px;
+                line-height: 1.45;
+            }
+            .lib-card .btn {
+                padding: 5px 9px;
+                font-size: 9px;
+            }
+            .lib-badge {
+                padding: 2px 7px;
+                border-radius: 999px;
+                font-size: 7.5px;
+                letter-spacing: 0.045em;
+            }
+            .published-beat-card {
+                padding: 12px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 55%, transparent);
+                border-radius: 11px;
+                background: color-mix(in srgb, var(--btn-bg) 86%, var(--panel-bg));
+            }
+            .settings-row {
+                padding: 12px;
+                border: 1px solid
+                    color-mix(in srgb, var(--panel-border) 55%, transparent);
+                border-radius: 11px;
+                background: color-mix(in srgb, var(--btn-bg) 82%, var(--panel-bg));
+            }
+            .settings-select {
+                padding: 6px 9px;
+                border-radius: 8px;
+            }
+            .retro-processor-panel {
+                border-color: color-mix(in srgb, var(--accent-purple) 55%, var(--panel-border));
+                border-radius: 10px;
+                background: color-mix(in srgb, var(--accent-purple) 8%, transparent);
+            }
+            .retro-processor-panel h4 {
+                font-size: 9.5px;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+            }
+
+            .public-beat-banner {
+                border-radius: var(--ui-radius-lg);
+            }
+            .public-beat-banner.open {
+                box-shadow: 0 14px 36px rgba(2, 6, 23, 0.25);
+            }
+            .sprite-rail {
+                margin: 0 12px 6px;
+            }
+
+            html,
+            body {
+                max-width: 100%;
+                overflow-x: hidden;
+                overflow-x: clip;
+            }
+            .transport-bar .btn-group,
+            .transport-bar > .btn-group {
+                flex-wrap: wrap;
+                max-width: 100%;
+                min-width: 0;
+            }
+            .transport-bar .brand {
+                min-width: 0;
+            }
+            .transport-bar .brand > span {
+                white-space: nowrap;
+            }
+            .timeline-grid {
+                max-width: 100%;
+            }
+
+            @media (max-width: 900px) {
+                .spc-toolbar select {
+                    max-width: 210px;
+                }
+                .tl-ruler-label,
+                .tl-label {
+                    width: 62px;
+                }
+            }
+            @media (max-width: 640px) {
+                body {
+                    padding: 6px;
+                }
+                .panel {
+                    margin-bottom: 6px;
+                    border-radius: 12px;
+                }
+                .transport-bar {
+                    padding: 9px 10px;
+                    gap: 7px 6px;
+                }
+                .btn {
+                    padding: 6px 8px;
+                    font-size: 9px;
+                }
+                .btn-group {
+                    padding-right: 6px;
+                    row-gap: 5px;
+                }
+                .spc-toolbar {
+                    gap: 7px 9px;
+                    padding: 8px 9px;
+                }
+                .spc-toolbar label:first-child {
+                    flex: 1 1 100%;
+                }
+                .spc-toolbar select {
+                    flex: 1;
+                    max-width: none;
+                }
+                .spc-led {
+                    order: 0;
+                    margin-right: auto;
+                }
+                .daw-identity-strip {
+                    gap: 6px;
+                    padding: 6px;
+                }
+                .daw-readout {
+                    padding: 6px 8px;
+                }
+                .panel-header {
+                    flex-wrap: wrap;
+                    gap: 2px 10px;
+                    line-height: 1.45;
+                }
+                .panel-header > :last-child {
+                    margin-left: auto;
+                }
+                .modal-content {
+                    padding: 12px;
+                    border-radius: 14px;
+                }
+                .modal-content > .panel-header {
+                    margin: -12px -12px 10px;
+                    border-radius: 14px 14px 0 0;
+                }
+            }
         </style>
     </head>
     <body>
@@ -1717,11 +2553,27 @@
                             <option value="3">Pattern 4</option>
                         </select>
                     </div>
-                    <div class="spc-toolbar" id="chip-toolbar" title="Verbatim chip emulation backend">
+                    <div class="spc-toolbar" id="chip-toolbar" title="Hardware chip emulation backend">
                         <label>SYSTEM
                             <select id="sel-system" aria-label="Chip system" title="Switch the active chip emulator">
-                                <option value="snes_sdsp">SNES · S-DSP</option>
-                                <option value="gb_dmg">GAME BOY · DMG APU</option>
+                                <optgroup label="Nintendo">
+                                    <option value="snes_sdsp">SNES · S-DSP</option>
+                                    <option value="nes_2a03">NES · 2A03 APU</option>
+                                    <option value="gb_dmg">GAME BOY · DMG APU</option>
+                                </optgroup>
+                                <optgroup label="Sega">
+                                    <option value="genesis_ym2612">GENESIS · YM2612 + PSG</option>
+                                    <option value="sms_sn76489">MASTER SYSTEM · SN76489</option>
+                                </optgroup>
+                                <optgroup label="Home computers">
+                                    <option value="pc_engine_huc6280">PC ENGINE · HuC6280</option>
+                                    <option value="commodore_sid">C64 · SID 6581</option>
+                                    <option value="atari_pokey">ATARI · POKEY</option>
+                                    <option value="ay38910">MSX / ZX · AY-3-8910</option>
+                                </optgroup>
+                                <optgroup label="Arcade">
+                                    <option value="arcade_ym2151">ARCADE · YM2151 FM</option>
+                                </optgroup>
                             </select>
                         </label>
                         <span class="spc-led" id="spc-status">S-DSP · WARMING</span>
@@ -2009,12 +2861,14 @@
                     <button class="icon-btn-close" id="btn-close-channel-fx" title="Close">✕</button>
                 </div>
                 <div class="modal-scroll-area">
+                    <p class="chain-help" id="fx-backend-note"></p>
                     <p class="chain-help">
-                        S-DSP hardware controls. Echo is a voice echo-send, white noise
-                        uses the DSP noise generator, and pitch modulation uses the
-                        preceding hardware voice as its modulation source. The VSTi DSP
-                        section below is rendered at 32 kHz, then quantized to BRR for
-                        SPC-700 playback.
+                        ECHO, NOISE and PITCH MOD are S-DSP voice controls and apply when
+                        the Super Nintendo system is selected. Echo is a voice echo-send,
+                        white noise uses the DSP noise generator, and pitch modulation
+                        uses the preceding hardware voice. Other systems render tracks
+                        directly with their own chip hardware. The VSTi DSP section is
+                        rendered at 32 kHz, then quantized to BRR for SPC-700 playback.
                     </p>
                     <div class="workflow-toolbar" style="display:grid; grid-template-columns: 80px 1fr 38px; gap:10px; align-items:center">
                         <strong>ECHO</strong>
@@ -2265,6 +3119,8 @@
 
         <script src="sound-patches.js"></script>
         <script src="/gameboy-apu.js"></script>
+        <script src="/nes-apu.js"></script>
+        <script src="/retro-chips.js"></script>
         <script src="spc-runtime.js"></script>
         <script src="vsti-dsp.js"></script>
         <script src="/retro-processors.js"></script>
@@ -3108,7 +3964,7 @@
                     ],
                     3: [
                         "SHAPE A CHANNEL",
-                        "Open FX on a channel and hear native S-DSP or VSTi-to-BRR processing.",
+                        "Open FX on a channel to shape it with the active chip or VSTi-to-BRR processing.",
                     ],
                     4: [
                         "PUBLISH THE FLIP",
@@ -3147,15 +4003,16 @@
                 const scene =
                     state.patternNames?.[currentPattern] ||
                     `PATTERN ${currentPattern + 1}`;
-                const voiceCount = Math.min(16, state.tracks.length);
+                const system = currentChipSystem();
+                const voiceCapacity = Math.max(1, Number(system.voices) || 16);
+                const voiceCount = Math.min(voiceCapacity, state.tracks.length);
                 const challenge = state.challengePrompt
                     ? `CHALLENGE: ${state.challengePrompt.toUpperCase()}`
                     : "START → PATTERN → SCENE → SHARE";
                 document.getElementById("daw-flow").innerText = challenge;
                 document.getElementById("daw-scene").innerText = scene;
                 document.getElementById("daw-voices").innerText =
-                    `${voiceCount} / 16 ARMED`;
-                const system = currentChipSystem();
+                    `${voiceCount} / ${voiceCapacity} ARMED`;
                 let renderPath = system.renderPath;
                 if (system.id === "snes_sdsp") {
                     renderPath = state.tracks.some((track) =>
@@ -3209,8 +4066,16 @@
                 updateDawIdentity();
                 if (changed) {
                     setWorkflowStatus(
-                        `SYSTEM · ${system.name.toUpperCase()} · VERBATIM CHIP`,
+                        `SYSTEM · ${system.name.toUpperCase()} · HARDWARE CHIP`,
                     );
+                    if (
+                        window.location.pathname.startsWith("/studio") &&
+                        !document.body.classList.contains("public-playback")
+                    ) {
+                        const url = new URL(window.location.href);
+                        url.searchParams.set("system", next);
+                        window.history.replaceState({}, "", url);
+                    }
                 }
             }
 
@@ -3871,17 +4736,103 @@
                     name: "Super Nintendo S-DSP",
                     renderPath: "32KHZ → BRR → S-DSP",
                     warming: "S-DSP · WARMING",
+                    fallback: "S-DSP · FALLBACK",
+                    voices: 16,
+                },
+                nes_2a03: {
+                    id: "nes_2a03",
+                    name: "NES 2A03 APU",
+                    renderPath: "1.79MHZ → 2A03 APU · 5 CH",
+                    warming: "2A03 APU · WARMING",
+                    fallback: "2A03 APU · FALLBACK",
+                    voices: 20,
                 },
                 gb_dmg: {
                     id: "gb_dmg",
                     name: "Game Boy DMG APU",
                     renderPath: "4.19MHZ → DMG APU · 4 CH",
                     warming: "DMG APU · WARMING",
+                    fallback: "DMG APU · FALLBACK",
+                    voices: 16,
+                },
+                genesis_ym2612: {
+                    id: "genesis_ym2612",
+                    name: "Sega Genesis YM2612 + PSG",
+                    renderPath: "7.67MHZ → YM2612 FM + PSG · 10 CH",
+                    warming: "YM2612 · WARMING",
+                    fallback: "YM2612 · FALLBACK",
+                    voices: 30,
+                },
+                sms_sn76489: {
+                    id: "sms_sn76489",
+                    name: "Sega Master System SN76489",
+                    renderPath: "3.58MHZ → SN76489 PSG · 4 CH",
+                    warming: "SN76489 · WARMING",
+                    fallback: "SN76489 · FALLBACK",
+                    voices: 16,
+                },
+                pc_engine_huc6280: {
+                    id: "pc_engine_huc6280",
+                    name: "PC Engine HuC6280 PSG",
+                    renderPath: "7.16MHZ → HuC6280 PSG · 6 CH",
+                    warming: "HuC6280 · WARMING",
+                    fallback: "HuC6280 · FALLBACK",
+                    voices: 24,
+                },
+                commodore_sid: {
+                    id: "commodore_sid",
+                    name: "Commodore 64 SID 6581",
+                    renderPath: "0.985MHZ → SID 6581 · 3 CH",
+                    warming: "SID 6581 · WARMING",
+                    fallback: "SID 6581 · FALLBACK",
+                    voices: 12,
+                },
+                atari_pokey: {
+                    id: "atari_pokey",
+                    name: "Atari 8-bit POKEY",
+                    renderPath: "1.79MHZ → POKEY · 4 CH",
+                    warming: "POKEY · WARMING",
+                    fallback: "POKEY · FALLBACK",
+                    voices: 16,
+                },
+                ay38910: {
+                    id: "ay38910",
+                    name: "MSX / ZX AY-3-8910",
+                    renderPath: "1.79MHZ → AY-3-8910 · 4 CH",
+                    warming: "AY-3-8910 · WARMING",
+                    fallback: "AY-3-8910 · FALLBACK",
+                    voices: 16,
+                },
+                arcade_ym2151: {
+                    id: "arcade_ym2151",
+                    name: "Arcade YM2151 FM",
+                    renderPath: "3.58MHZ → YM2151 FM · 8 CH",
+                    warming: "YM2151 · WARMING",
+                    fallback: "YM2151 · FALLBACK",
+                    voices: 16,
                 },
             };
 
+            const SYSTEM_ALIASES = {
+                gameboy: "gb_dmg",
+                gameboy_lr35902: "gb_dmg",
+                gb: "gb_dmg",
+                nes: "nes_2a03",
+                snes: "snes_sdsp",
+                genesis: "genesis_ym2612",
+                megadrive: "genesis_ym2612",
+                sms: "sms_sn76489",
+                sid: "commodore_sid",
+                pokey: "atari_pokey",
+                huc6280: "pc_engine_huc6280",
+                ym2151: "arcade_ym2151",
+                ay: "ay38910",
+            };
+
             function normalizeSystem(value) {
-                return value === "gb_dmg" ? "gb_dmg" : "snes_sdsp";
+                const raw = String(value || "").toLowerCase();
+                const mapped = SYSTEM_ALIASES[raw] || raw;
+                return CHIP_SYSTEMS[mapped] ? mapped : "snes_sdsp";
             }
 
             function currentChipSystem() {
@@ -4568,6 +5519,8 @@
                     this.system = normalizeSystem(state.system);
                     this.spc = null;
                     this.gb = null;
+                    this.nes = null;
+                    this.retro = null;
                     this.startChipBackend();
                 }
 
@@ -4598,17 +5551,55 @@
                         } else {
                             onStatus("DMG APU · FALLBACK", false);
                         }
-                    } else {
+                    } else if (system === "nes_2a03") {
+                        const NesPool = window.NesApu?.NesApuPool;
+                        if (typeof NesPool === "function") {
+                            this.nes = new NesPool(
+                                this.ctx,
+                                this.distortion,
+                                callbacks,
+                            );
+                            this.nes.updateSettings(state.spc?.master ?? 0.85);
+                        } else {
+                            onStatus("2A03 APU · FALLBACK", false);
+                        }
+                    } else if (system === "snes_sdsp") {
                         this.spc = new Spc700Pool(
                             this.ctx,
                             this.distortion,
                             callbacks,
                         );
+                    } else if (window.RetroChips?.supports?.(system)) {
+                        const RetroPool = window.RetroChips?.RetroPool;
+                        if (typeof RetroPool === "function") {
+                            this.retro = new RetroPool(
+                                system,
+                                this.ctx,
+                                this.distortion,
+                                callbacks,
+                            );
+                            this.retro.updateSettings(state.spc?.master ?? 0.85);
+                        } else {
+                            onStatus(
+                                CHIP_SYSTEMS[system]?.fallback ||
+                                    "CHIP · FALLBACK",
+                                false,
+                            );
+                        }
+                    } else {
+                        onStatus(
+                            CHIP_SYSTEMS[system]?.fallback ||
+                                "CHIP · FALLBACK",
+                            false,
+                        );
                     }
                 }
 
                 activeChipPool() {
-                    return this.system === "gb_dmg" ? this.gb : this.spc;
+                    if (this.system === "gb_dmg") return this.gb;
+                    if (this.system === "nes_2a03") return this.nes;
+                    if (this.system !== "snes_sdsp") return this.retro;
+                    return this.spc;
                 }
 
                 usesChipBackend() {
@@ -4626,6 +5617,14 @@
                     if (this.gb) {
                         this.gb.dispose();
                         this.gb = null;
+                    }
+                    if (this.nes) {
+                        this.nes.dispose();
+                        this.nes = null;
+                    }
+                    if (this.retro) {
+                        this.retro.dispose();
+                        this.retro = null;
                     }
                     this.system = next;
                     this.startChipBackend();
@@ -4664,10 +5663,22 @@
                 updateSpcSettings() {
                     this.spc?.updateSettings();
                     this.gb?.updateSettings(state.spc?.master ?? 0.85);
+                    this.nes?.updateSettings(state.spc?.master ?? 0.85);
+                    this.retro?.updateSettings(state.spc?.master ?? 0.85);
                 }
                 resetSpc() {
                     if (this.spc) this.spc.reset();
                     if (this.gb) this.gb.reset();
+                    if (this.nes) this.nes.reset();
+                    if (this.retro) this.retro.reset();
+                }
+                reportStatus(message, ready = false) {
+                    const label = document.getElementById("spc-status");
+                    if (label) {
+                        label.innerText = message;
+                        label.classList.toggle("ready", !!ready);
+                    }
+                    setWorkflowStatus(message);
                 }
                 registerCustomSample(id, buffer) {
                     this.spc?.registerSample(id, buffer);
@@ -4785,7 +5796,7 @@
                         window.GhettochipPatchBank &&
                         !window.GhettochipPatchBank.has(soundId)
                     ) {
-                        this.onStatus(
+                        this.reportStatus(
                             `${track ? track.name : sound}: SOUND "${soundId}" NEEDS REPAIR`,
                             false,
                         );
@@ -4798,6 +5809,42 @@
                         !customAudioBuffers[sound]
                     ) {
                         this.gb.queueTrigger({
+                            trackId: sound,
+                            soundId,
+                            time: t,
+                            pitch: pitchMod,
+                            params,
+                            volume: track ? track.vol : 0.7,
+                            pan: track ? track.pan : 0,
+                            fx: track?.fx || null,
+                        });
+                        return;
+                    }
+                    if (
+                        this.system === "nes_2a03" &&
+                        this.nes &&
+                        !this.nes.disabled &&
+                        !customAudioBuffers[sound]
+                    ) {
+                        this.nes.queueTrigger({
+                            trackId: sound,
+                            soundId,
+                            time: t,
+                            pitch: pitchMod,
+                            params,
+                            volume: track ? track.vol : 0.7,
+                            pan: track ? track.pan : 0,
+                            fx: track?.fx || null,
+                        });
+                        return;
+                    }
+                    if (
+                        this.system !== "snes_sdsp" &&
+                        this.retro &&
+                        !this.retro.disabled &&
+                        !customAudioBuffers[sound]
+                    ) {
+                        this.retro.queueTrigger({
                             trackId: sound,
                             soundId,
                             time: t,
@@ -5958,6 +7005,14 @@
                     },
                 };
                 document.getElementById("fx-track-name").innerText = track.name;
+                const activeSystem = currentChipSystem();
+                const backendNote = document.getElementById("fx-backend-note");
+                if (backendNote) {
+                    backendNote.innerText =
+                        activeSystem.id === "snes_sdsp"
+                            ? `ACTIVE SYSTEM · ${activeSystem.name.toUpperCase()} · S-DSP VOICE CONTROLS ARE LIVE.`
+                            : `ACTIVE SYSTEM · ${activeSystem.name.toUpperCase()} · THIS CHIP RENDERS THE TRACK DIRECTLY; THE S-DSP CONTROLS BELOW APPLY ON SNES.`;
+                }
                 const controls = [
                     ["echo", "fx-echo"],
                     ["noise", "fx-noise"],
@@ -7352,6 +8407,12 @@
                 reader.readAsText(e.target.files[0]);
             };
 
+            const bootSystem = new URLSearchParams(window.location.search).get(
+                "system",
+            );
+            if (bootSystem && !window.location.pathname.startsWith("/beat/")) {
+                state.system = normalizeSystem(bootSystem);
+            }
             updatePatternDropdown();
             updateProjectLabel();
             renderTimeline();

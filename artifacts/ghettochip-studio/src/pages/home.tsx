@@ -27,7 +27,7 @@ function HomePage() {
               </Link>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> SNES SPC700 / S-DSP included</span>
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> 10 chip systems included, from S-DSP to SID</span>
               <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> Save locally in your browser</span>
             </div>
           </div>
@@ -95,7 +95,7 @@ function HomePage() {
           </div>
           {catalog.isLoading ? <div className="mt-8 grid gap-4 md:grid-cols-2"><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /><div className="h-64 animate-pulse rounded-xl bg-[#ded7ca]" /></div> :
             catalog.isError ? <div className="mt-8 rounded-xl border border-[#e3b2a7] bg-[#f9e8e2] p-6 text-sm text-[#8b3226]" role="alert" data-testid="error-home-catalog">The sound catalog could not load. <button className="ml-2 font-bold underline" onClick={() => void catalog.refetch()}>Try again</button></div> :
-              systems.length ? <div className="mt-8 grid gap-4 md:grid-cols-2">{systems.filter((system) => !system.baseIncluded).slice(0, 2).map((system, i) => <SystemCard key={system.id} system={system} index={i} />)}</div> :
+              systems.length ? <div className="mt-8 grid gap-4 md:grid-cols-2">{systems.filter((system) => system.id !== "snes_sdsp").slice(0, 2).map((system, i) => <SystemCard key={system.id} system={system} index={i} />)}</div> :
                 <div className="mt-8 rounded-xl border border-dashed border-[#c8bead] p-7 text-center text-sm text-[#686b70]" data-testid="empty-home-catalog">The catalog is being tuned. Come back shortly.</div>}
           <div className="mono mt-5 flex items-center gap-2 text-[10px] uppercase tracking-[.14em] text-[#7f7a70]" data-testid="status-service"><span className={`h-2 w-2 rounded-full ${status === "ok" ? "bg-[#4b795d]" : health.isError ? "bg-[#c7442c]" : "bg-[#d5aa4c]"}`} />{health.isLoading ? "Checking service" : status ? `Service ${status}` : "Service status unavailable"}</div>
         </div>
