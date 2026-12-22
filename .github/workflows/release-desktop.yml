@@ -97,7 +97,8 @@ jobs:
           body: |
             Desktop build of Chiptune Studio for Windows, macOS and Linux.
 
-            - New in 1.1.0: Game Boy DMG APU emulation and a SYSTEM switcher between SNES S-DSP and Game Boy.
+            - New in 1.2.0: original YM2612 and YM2151 FM engine with LFO, timers and full operator envelopes.
+            - New in 1.2.0: all ten chip systems are included, with new NES 2A03, SN76489, AY-3-8910, POKEY, HuC6280 and SID 6581 cores.
             - Runs fully offline. No account or sign-in is needed to make music.
             - **Windows:** run the `.exe` installer. If SmartScreen warns, choose "More info" then "Run anyway".
             - **macOS:** open the `.dmg` and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.
