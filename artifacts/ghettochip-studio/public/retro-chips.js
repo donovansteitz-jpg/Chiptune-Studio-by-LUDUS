@@ -109,6 +109,7 @@
 
         write(byte) {
             byte &= 0xff;
+            if (typeof this.onWrite === "function") this.onWrite(byte);
             if (byte & 0x80) {
                 this.latch = byte;
                 const channel = (byte >> 5) & 3;
@@ -1300,6 +1301,80 @@
     const FM_LFO_WAVES = { saw: 0, square: 1, triangle: 2, noise: 3 };
     const FM_DT2_CENTS = [0, 600, 781, 950];
 
+    // Table-based sine for the operator phase path. 4096 entries with linear
+    // interpolation; written for this project.
+    const FM_SIN_BITS = 12;
+    const FM_SIN_SIZE = 1 << FM_SIN_BITS;
+    const FM_SIN_MASK = FM_SIN_SIZE - 1;
+    const FM_SIN_LUT = new Float32Array(FM_SIN_SIZE + 1);
+    for (let i = 0; i <= FM_SIN_SIZE; i += 1) {
+        FM_SIN_LUT[i] = Math.sin((i / FM_SIN_SIZE) * TAU);
+    }
+    const FM_SIN_SCALE = FM_SIN_SIZE / TAU;
+    function fmSinLookup(phase) {
+        const scaled = phase * FM_SIN_SCALE;
+        const base = Math.floor(scaled);
+        const frac = scaled - base;
+        const i0 = base & FM_SIN_MASK;
+        return FM_SIN_LUT[i0] + (FM_SIN_LUT[i0 + 1] - FM_SIN_LUT[i0]) * frac;
+    }
+
+    // Attack multiplier per raw 5-bit attack rate (no exp() per envelope tick).
+    const FM_ATTACK_FACTOR = new Float32Array(32);
+    for (let r = 0; r < 32; r += 1) {
+        const rate = Math.min(63, r << 1);
+        FM_ATTACK_FACTOR[r] =
+            rate >= 63 ? 0 : Math.exp(-egRateIncrement(rate) / 16);
+    }
+
+    // Exact key-code detune magnitudes (phase-increment units) shared by the
+    // YM2612 and YM2151: 32 key codes x 4 magnitude indices.
+    const FM_DETUNE_TABLE = [
+        [0, 0, 1, 2], [0, 1, 2, 2], [0, 1, 2, 3], [0, 1, 2, 3],
+        [0, 1, 2, 4], [0, 1, 3, 4], [0, 1, 3, 4], [0, 1, 3, 5],
+        [0, 2, 4, 5], [0, 2, 4, 6], [0, 2, 4, 6], [0, 2, 5, 7],
+        [0, 2, 5, 8], [0, 3, 6, 8], [0, 3, 6, 9], [0, 3, 7, 10],
+        [0, 4, 8, 11], [0, 4, 8, 12], [0, 4, 9, 13], [0, 5, 10, 14],
+        [0, 5, 11, 16], [0, 6, 12, 17], [0, 6, 13, 19], [0, 7, 14, 20],
+        [0, 8, 16, 22], [0, 8, 16, 22], [0, 8, 16, 22], [0, 8, 16, 22],
+        [0, 8, 16, 22], [0, 8, 16, 22], [0, 8, 16, 22], [0, 8, 16, 22],
+    ];
+    // YM2612 LFO PM shift tables for the 32-step sine-like curve.
+    const FM_OPN_PM_SH1 = [
+        [7, 7, 7, 7, 7, 7, 7, 7], [7, 7, 7, 7, 7, 7, 7, 7],
+        [7, 7, 7, 7, 7, 7, 1, 1], [7, 7, 7, 7, 1, 1, 1, 1],
+        [7, 7, 7, 1, 1, 1, 1, 0], [7, 7, 1, 1, 0, 0, 0, 0],
+        [7, 7, 1, 1, 0, 0, 0, 0], [7, 7, 1, 1, 0, 0, 0, 0],
+    ];
+    const FM_OPN_PM_SH2 = [
+        [7, 7, 7, 7, 7, 7, 7, 7], [7, 7, 7, 7, 2, 2, 2, 2],
+        [7, 7, 7, 2, 2, 2, 7, 7], [7, 7, 2, 2, 7, 7, 2, 2],
+        [7, 7, 2, 7, 7, 7, 2, 7], [7, 7, 7, 2, 7, 7, 2, 1],
+        [7, 7, 7, 2, 7, 7, 2, 1], [7, 7, 7, 2, 7, 7, 2, 1],
+    ];
+    // One-sample delayed modulation links for the documented operator pipeline.
+    const FM_PIPELINE_DELAY = {
+        ym2612: {
+            0: [[1, 2]],
+            1: [[0, 2], [1, 2]],
+            2: [[1, 2]],
+            3: [[1, 3]],
+            5: [[0, 2]],
+        },
+        ym2151: {
+            0: [[1, 2]],
+            1: [[0, 2], [1, 2]],
+            2: [[1, 2]],
+            3: [[1, 3]],
+        },
+    };
+    // YM2612 9-bit ladder DAC discontinuity.
+    function fmYm2612LadderValue(value) {
+        const s = clamp(Math.round(value * 256), -256, 255);
+        const d = s >= 0 ? s + 4 : s - 3;
+        return d / 256;
+    }
+
     // YM2151 key code table. Note codes run from C# (0) to C (14, the last
     // code of the octave); codes 3, 7, 11 and 15 are unused.
     const YM2151_CODE_TO_SEMITONE = [1, 2, 3, 3, 4, 5, 6, 6, 7, 8, 9, 9, 10, 11, 0, 0];
@@ -1701,10 +1776,832 @@
         },
     };
 
-    function fmPatchFor(kind, category) {
+    function fmPatchFor(kind, category, override) {
+        if (override && typeof override === "object") {
+            return fmNormalizePatch(override);
+        }
         if (kind && FM_PATCHES[kind]) return FM_PATCHES[kind];
         if (category === "noise") return FM_PATCHES.snare;
         return FM_PATCHES.lead;
+    }
+
+    const FM_NORMALIZED = new WeakMap();
+
+    // Return a valid, complete patch object for any imported or edited patch.
+    function fmNormalizePatch(input) {
+        if (input && typeof input === "object" && FM_NORMALIZED.has(input)) {
+            return FM_NORMALIZED.get(input);
+        }
+        const src =
+            input && typeof input === "object"
+                ? input.patch && typeof input.patch === "object"
+                    ? input.patch
+                    : input
+                : {};
+        const num = (value, fallback, min, max) => {
+            const n = Number(value);
+            return clamp(Number.isFinite(n) ? n : fallback, min, max);
+        };
+        const alg = Math.round(num(src.alg, 0, 0, 7));
+        const fb = Math.round(num(src.fb, 0, 0, 7));
+        const mul = [0, 1, 2, 3].map((i) =>
+            Math.round(num(src.mul && src.mul[i], 1, 0, 15)),
+        );
+        const dt = [0, 1, 2, 3].map((i) =>
+            Math.round(num(src.dt && src.dt[i], 0, 0, 7)),
+        );
+        const dt2 = [0, 1, 2, 3].map((i) =>
+            Math.round(num(src.dt2 && src.dt2[i], 0, 0, 3)),
+        );
+        const level = [0, 1, 2, 3].map((i) =>
+            num(src.level && src.level[i], 1, 0, 1),
+        );
+        const ks = [0, 1, 2, 3].map((i) =>
+            Math.round(
+                num(
+                    Array.isArray(src.ks)
+                        ? src.ks[i]
+                        : i === 0
+                          ? src.ks
+                          : 0,
+                    0,
+                    0,
+                    3,
+                ),
+            ),
+        );
+        const ssg = [0, 1, 2, 3].map((i) =>
+            Math.round(num(src.ssg && src.ssg[i], 0, 0, 15)),
+        );
+        const env = [0, 1, 2, 3].map((i) => {
+            const e = (src.env && src.env[i]) || {};
+            return {
+                a: num(e.a, 0.004, 0.001, 4),
+                d: num(e.d, 0.06, 0.001, 4),
+                s: num(e.s, 0.5, 0, 1),
+                r: num(e.r, 0.06, 0.001, 4),
+                d2: num(e.d2, 0, 0, 4),
+            };
+        });
+        const rawLfo =
+            src.lfo && typeof src.lfo === "object" ? src.lfo : null;
+        const lfo = rawLfo
+            ? {
+                  hz: num(rawLfo.hz, 6, 0.1, 100),
+                  pm: num(rawLfo.pm, 0, 0, 200),
+                  am: num(rawLfo.am, 0, 0, 24),
+                  wave: ["saw", "square", "triangle", "noise"].includes(
+                      rawLfo.wave,
+                  )
+                      ? rawLfo.wave
+                      : "triangle",
+              }
+            : null;
+        const result = {
+            alg,
+            fb,
+            mul,
+            dt,
+            dt2,
+            level,
+            ks,
+            ssg,
+            env,
+            lfo,
+            csmSnare: Boolean(src.csmSnare),
+        };
+        if (input && typeof input === "object") FM_NORMALIZED.set(input, result);
+        return result;
+    }
+
+    const fmPreset = (id, name, chips, kind, category, description, effect, patch, pack) => ({
+        id,
+        name,
+        chips,
+        kind,
+        category,
+        description,
+        effect: effect || "none",
+        pack: pack || String(category || "lead"),
+        patch: fmNormalizePatch(patch),
+    });
+
+    // Signature FM presets written for this project. Every preset is original.
+    const FM_PRESETS = [
+        fmPreset(
+            "slap_bass",
+            "Slap Bass",
+            ["ym2612", "ym2151"],
+            "bass",
+            "bass",
+            "Bright thumb attack with a fast filter-like decay.",
+            "none",
+            {
+                alg: 2,
+                fb: 7,
+                mul: [1, 2, 1, 0],
+                dt: [0, 1, 0, 0],
+                level: [1, 0.92, 0.78, 1],
+                env: [
+                    { a: 0.002, d: 0.09, s: 0.2, r: 0.07, d2: 0.12 },
+                    { a: 0.002, d: 0.07, s: 0.12, r: 0.06, d2: 0.1 },
+                    { a: 0.002, d: 0.14, s: 0.25, r: 0.07, d2: 0.16 },
+                    { a: 0.002, d: 0.2, s: 0.22, r: 0.08, d2: 0.2 },
+                ],
+            },
+        ),
+        fmPreset(
+            "arena_brass",
+            "Arena Brass",
+            ["ym2612", "ym2151"],
+            "brass",
+            "brass",
+            "Wide brass swell with a warm delayed-sounding vibrato.",
+            "none",
+            {
+                alg: 1,
+                fb: 5,
+                mul: [2, 1, 1, 2],
+                dt: [0, 0, 0, 2],
+                level: [0.95, 0.85, 0.78, 1],
+                env: [
+                    { a: 0.045, d: 0.09, s: 0.62, r: 0.12, d2: 0.2 },
+                    { a: 0.05, d: 0.11, s: 0.68, r: 0.12, d2: 0.2 },
+                    { a: 0.055, d: 0.12, s: 0.74, r: 0.13, d2: 0.22 },
+                    { a: 0.06, d: 0.14, s: 0.8, r: 0.14, d2: 0.24 },
+                ],
+                lfo: { hz: 5.8, pm: 16, am: 1.4, wave: "triangle" },
+            },
+        ),
+        fmPreset(
+            "glass_bells",
+            "Glass Bells",
+            ["ym2612", "ym2151"],
+            "bell",
+            "bell",
+            "Clear inharmonic bell with a long shimmering tail.",
+            "none",
+            {
+                alg: 4,
+                fb: 3,
+                mul: [1, 2, 7, 11],
+                dt: [0, 1, 0, 3],
+                level: [0.9, 0.8, 0.62, 0.7],
+                env: [
+                    { a: 0.001, d: 0.32, s: 0.04, r: 0.4, d2: 0.5 },
+                    { a: 0.002, d: 0.45, s: 0.08, r: 0.5, d2: 0.6 },
+                    { a: 0.001, d: 0.22, s: 0.03, r: 0.3, d2: 0.4 },
+                    { a: 0.002, d: 0.5, s: 0.06, r: 0.55, d2: 0.7 },
+                ],
+                lfo: { hz: 4.5, pm: 5, am: 1.4, wave: "triangle" },
+            },
+        ),
+        fmPreset(
+            "csm_snare",
+            "CSM Snare",
+            ["ym2612"],
+            "snare",
+            "noise",
+            "YM2612 channel-3 CSM rapid retrigger for a gritty metal snare.",
+            "csm-snare",
+            {
+                alg: 1,
+                fb: 7,
+                mul: [1, 2, 3, 5],
+                level: [1, 0.95, 0.85, 1],
+                env: [
+                    { a: 0.001, d: 0.06, s: 0.02, r: 0.04 },
+                    { a: 0.001, d: 0.08, s: 0.02, r: 0.04 },
+                    { a: 0.001, d: 0.05, s: 0.02, r: 0.04 },
+                    { a: 0.001, d: 0.09, s: 0.02, r: 0.04 },
+                ],
+                csmSnare: true,
+            },
+        ),
+        fmPreset(
+            "growl_lead",
+            "Growl Lead",
+            ["ym2151"],
+            "lead",
+            "lead",
+            "Aggressive arcade lead with deep sawtooth vibrato.",
+            "none",
+            {
+                alg: 0,
+                fb: 7,
+                mul: [1, 1, 3, 7],
+                dt: [0, 2, 0, 1],
+                level: [0.95, 0.9, 0.72, 1],
+                env: [
+                    { a: 0.006, d: 0.09, s: 0.5, r: 0.09, d2: 0.15 },
+                    { a: 0.006, d: 0.1, s: 0.55, r: 0.09, d2: 0.15 },
+                    { a: 0.008, d: 0.1, s: 0.45, r: 0.09, d2: 0.15 },
+                    { a: 0.008, d: 0.12, s: 0.65, r: 0.1, d2: 0.18 },
+                ],
+                lfo: { hz: 6.6, pm: 30, am: 0, wave: "saw" },
+            },
+        ),
+        fmPreset(
+            "arcade_organ",
+            "Arcade Organ",
+            ["ym2612", "ym2151"],
+            "organ",
+            "organ",
+            "Drawbar organ with square-wave wonder and light tremolo.",
+            "none",
+            {
+                alg: 7,
+                fb: 0,
+                mul: [1, 2, 3, 4],
+                level: [1, 0.64, 0.44, 0.3],
+                env: [
+                    { a: 0.01, d: 0.05, s: 0.95, r: 0.09 },
+                    { a: 0.01, d: 0.05, s: 0.93, r: 0.09 },
+                    { a: 0.011, d: 0.05, s: 0.9, r: 0.09 },
+                    { a: 0.012, d: 0.06, s: 0.92, r: 0.1 },
+                ],
+                lfo: { hz: 6.6, pm: 5, am: 1.4, wave: "square" },
+            },
+        ),
+        fmPreset(
+            "wobble_strings",
+            "Wobble Strings",
+            ["ym2612", "ym2151"],
+            "strings",
+            "strings",
+            "Slow attack strings with rounded vibrato and tremolo.",
+            "none",
+            {
+                alg: 5,
+                fb: 2,
+                mul: [1, 1, 2, 3],
+                dt: [0, 3, 0, 5],
+                level: [0.8, 0.58, 0.42, 0.32],
+                env: [
+                    { a: 0.08, d: 0.2, s: 0.72, r: 0.26, d2: 0.25 },
+                    { a: 0.1, d: 0.22, s: 0.84, r: 0.3, d2: 0.25 },
+                    { a: 0.11, d: 0.22, s: 0.84, r: 0.32, d2: 0.25 },
+                    { a: 0.12, d: 0.24, s: 0.82, r: 0.34, d2: 0.25 },
+                ],
+                lfo: { hz: 5.3, pm: 13, am: 1.4, wave: "triangle" },
+            },
+        ),
+        fmPreset(
+            "pulse_pad",
+            "Pulse Pad",
+            ["ym2151"],
+            "pad",
+            "pad",
+            "Hollow pad with a slow sawtooth sweep and deep tremolo.",
+            "none",
+            {
+                alg: 6,
+                fb: 1,
+                mul: [1, 2, 4, 8],
+                dt: [0, 2, 0, 4],
+                level: [0.78, 0.5, 0.36, 0.24],
+                env: [
+                    { a: 0.12, d: 0.24, s: 0.72, r: 0.3, d2: 0.3 },
+                    { a: 0.14, d: 0.26, s: 0.8, r: 0.34, d2: 0.3 },
+                    { a: 0.15, d: 0.26, s: 0.8, r: 0.34, d2: 0.3 },
+                    { a: 0.16, d: 0.28, s: 0.78, r: 0.36, d2: 0.3 },
+                ],
+                lfo: { hz: 3.82, pm: 20, am: 5.9, wave: "saw" },
+            },
+        ),
+        fmPreset(
+            "metro_pluck",
+            "Metro Pluck",
+            ["ym2612", "ym2151"],
+            "pluck",
+            "pluck",
+            "Short percussive pluck with a glassy octave ping.",
+            "none",
+            {
+                alg: 4,
+                fb: 2,
+                mul: [1, 3, 1, 6],
+                dt: [0, 1, 0, 2],
+                level: [0.95, 0.7, 0.5, 0.42],
+                env: [
+                    { a: 0.001, d: 0.09, s: 0.05, r: 0.08, d2: 0.14 },
+                    { a: 0.001, d: 0.07, s: 0.03, r: 0.07, d2: 0.08 },
+                    { a: 0.001, d: 0.12, s: 0.04, r: 0.1, d2: 0.16 },
+                    { a: 0.001, d: 0.1, s: 0.03, r: 0.09, d2: 0.12 },
+                ],
+            },
+            "pluck",
+        ),
+        fmPreset(
+            "night_ep",
+            "Night Electric Piano",
+            ["ym2612", "ym2151"],
+            "ep",
+            "keys",
+            "Warm electric piano with a soft tine and gentle chorus vibrato.",
+            "none",
+            {
+                alg: 3,
+                fb: 3,
+                mul: [1, 2, 3, 1],
+                dt: [0, 1, 2, 0],
+                level: [0.9, 0.72, 0.42, 1],
+                env: [
+                    { a: 0.003, d: 0.16, s: 0.32, r: 0.18, d2: 0.3 },
+                    { a: 0.004, d: 0.2, s: 0.18, r: 0.2, d2: 0.34 },
+                    { a: 0.002, d: 0.08, s: 0.06, r: 0.08, d2: 0.12 },
+                    { a: 0.004, d: 0.28, s: 0.36, r: 0.24, d2: 0.35 },
+                ],
+                lfo: { hz: 5.3, pm: 6.7, am: 1.4, wave: "triangle" },
+            },
+            "keys",
+        ),
+        fmPreset(
+            "arcade_choir",
+            "Arcade Choir",
+            ["ym2151"],
+            "choir",
+            "pad",
+            "Breathy vowel-like arcade choir with slow pitch drift.",
+            "none",
+            {
+                alg: 5,
+                fb: 2,
+                mul: [1, 2, 3, 5],
+                dt: [0, 1, 3, 5],
+                level: [0.72, 0.52, 0.45, 0.36],
+                env: [
+                    { a: 0.1, d: 0.25, s: 0.68, r: 0.3, d2: 0.25 },
+                    { a: 0.12, d: 0.25, s: 0.72, r: 0.32, d2: 0.25 },
+                    { a: 0.12, d: 0.25, s: 0.7, r: 0.32, d2: 0.25 },
+                    { a: 0.14, d: 0.28, s: 0.7, r: 0.34, d2: 0.25 },
+                ],
+                lfo: { hz: 4.5, pm: 14, am: 3.5, wave: "triangle" },
+            },
+            "pad",
+        ),
+        fmPreset(
+            "fat_pad",
+            "Fat Pulse Pad",
+            ["ym2612", "ym2151"],
+            "pad",
+            "pad",
+            "Wide detuned pad with a slow pulse tremolo.",
+            "none",
+            {
+                alg: 7,
+                fb: 0,
+                mul: [1, 2, 1, 3],
+                dt: [0, 2, 6, 4],
+                level: [0.52, 0.44, 0.5, 0.36],
+                env: [
+                    { a: 0.08, d: 0.3, s: 0.75, r: 0.35, d2: 0.3 },
+                    { a: 0.1, d: 0.3, s: 0.72, r: 0.35, d2: 0.3 },
+                    { a: 0.09, d: 0.3, s: 0.72, r: 0.35, d2: 0.3 },
+                    { a: 0.12, d: 0.32, s: 0.7, r: 0.38, d2: 0.3 },
+                ],
+                lfo: { hz: 3.82, pm: 10, am: 5.9, wave: "saw" },
+            },
+            "pad",
+        ),
+        fmPreset(
+            "chip_horn",
+            "Chip Horn",
+            ["ym2612"],
+            "brass",
+            "brass",
+            "Punchy Genesis horn stab with bright brassy growl.",
+            "none",
+            {
+                alg: 1,
+                fb: 6,
+                mul: [2, 1, 2, 1],
+                dt: [0, 2, 0, 1],
+                level: [0.92, 0.82, 0.7, 1],
+                env: [
+                    { a: 0.025, d: 0.1, s: 0.55, r: 0.1, d2: 0.16 },
+                    { a: 0.03, d: 0.11, s: 0.6, r: 0.1, d2: 0.16 },
+                    { a: 0.028, d: 0.12, s: 0.62, r: 0.11, d2: 0.18 },
+                    { a: 0.035, d: 0.14, s: 0.7, r: 0.12, d2: 0.2 },
+                ],
+                lfo: { hz: 6.1, pm: 10, am: 0, wave: "triangle" },
+            },
+            "brass",
+        ),
+        fmPreset(
+            "bubble_lead",
+            "Bubble Lead",
+            ["ym2151"],
+            "lead",
+            "lead",
+            "Bouncy arcade lead with quick chirps and light vibrato.",
+            "none",
+            {
+                alg: 2,
+                fb: 5,
+                mul: [1, 4, 2, 5],
+                dt: [0, 1, 2, 0],
+                level: [0.9, 0.78, 0.6, 0.85],
+                env: [
+                    { a: 0.002, d: 0.11, s: 0.35, r: 0.09, d2: 0.14 },
+                    { a: 0.002, d: 0.08, s: 0.2, r: 0.07, d2: 0.1 },
+                    { a: 0.003, d: 0.1, s: 0.25, r: 0.08, d2: 0.12 },
+                    { a: 0.004, d: 0.16, s: 0.45, r: 0.11, d2: 0.18 },
+                ],
+                lfo: { hz: 6.6, pm: 20, am: 0, wave: "saw" },
+            },
+            "lead",
+        ),
+        fmPreset(
+            "gritty_bass",
+            "Gritty FM Bass",
+            ["ym2612"],
+            "bass",
+            "bass",
+            "Growling mono bass with fast feedback bite.",
+            "none",
+            {
+                alg: 0,
+                fb: 7,
+                mul: [1, 1, 2, 1],
+                dt: [0, 0, 1, 0],
+                level: [0.95, 0.9, 0.8, 1],
+                env: [
+                    { a: 0.001, d: 0.08, s: 0.22, r: 0.05, d2: 0.1 },
+                    { a: 0.001, d: 0.07, s: 0.18, r: 0.05, d2: 0.09 },
+                    { a: 0.001, d: 0.09, s: 0.2, r: 0.05, d2: 0.1 },
+                    { a: 0.002, d: 0.12, s: 0.3, r: 0.06, d2: 0.14 },
+                ],
+            },
+            "bass",
+        ),
+        fmPreset(
+            "glass_arp",
+            "Glass Arpeggio",
+            ["ym2612", "ym2151"],
+            "bell",
+            "bell",
+            "Sparkling short bell for fast arpeggios and chimes.",
+            "none",
+            {
+                alg: 4,
+                fb: 4,
+                mul: [1, 7, 3, 9],
+                dt: [0, 1, 2, 3],
+                level: [0.85, 0.6, 0.5, 0.55],
+                env: [
+                    { a: 0.001, d: 0.12, s: 0.04, r: 0.16, d2: 0.2 },
+                    { a: 0.001, d: 0.08, s: 0.02, r: 0.1, d2: 0.14 },
+                    { a: 0.001, d: 0.16, s: 0.03, r: 0.2, d2: 0.22 },
+                    { a: 0.001, d: 0.18, s: 0.04, r: 0.22, d2: 0.25 },
+                ],
+                lfo: { hz: 6.6, pm: 6.7, am: 0, wave: "triangle" },
+            },
+            "bell",
+        ),
+    ];
+
+    // ---- Instrument files -------------------------------------------------
+
+    function fmEgRateToSeconds(value, egRate, kind) {
+        const v = value | 0;
+        const rawR =
+            kind === "release" ? 2 * (2 * (v & 15) + 1) : 2 * (v & 31);
+        if (rawR <= 0) return 8;
+        const rate = Math.min(63, rawR);
+        const k = rate >= 63 ? 64 : egRateIncrement(rate);
+        if (!(k > 0)) return 8;
+        return kind === "attack" ? 73.6 / (egRate * k) : 1023 / (egRate * k);
+    }
+
+    function fmBase64UrlEncode(text) {
+        if (typeof Buffer !== "undefined") {
+            return Buffer.from(String(text), "utf8").toString("base64url");
+        }
+        const bytes = new TextEncoder().encode(String(text));
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 1) {
+            binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary)
+            .replace(/\+/g, "-")
+            .replace(/\//g, "_")
+            .replace(/=+$/g, "");
+    }
+    function fmBase64UrlDecode(code) {
+        let clean = String(code || "").replace(/-/g, "+").replace(/_/g, "/");
+        while (clean.length % 4) clean += "=";
+        if (typeof Buffer !== "undefined") {
+            return Buffer.from(clean, "base64").toString("utf8");
+        }
+        const binary = atob(clean);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return new TextDecoder().decode(bytes);
+    }
+
+    // TFI (42-byte YM2612/OPN patch) and the studio's own JSON format.
+    const FMInstrument = {
+        format: "gct-fm-instrument",
+        toJSON(patch, chip = "ym2612") {
+            return JSON.stringify(
+                {
+                    format: "gct-fm-instrument",
+                    version: 1,
+                    chip: chip === "ym2151" ? "ym2151" : "ym2612",
+                    patch: fmNormalizePatch(patch),
+                },
+                null,
+                2,
+            );
+        },
+        fromJSON(text) {
+            let data;
+            try {
+                data = JSON.parse(String(text));
+            } catch (error) {
+                throw new Error("Instrument file is not valid JSON.");
+            }
+            if (!data || typeof data !== "object") {
+                throw new Error("Instrument file is empty.");
+            }
+            const chip = data.chip === "ym2151" ? "ym2151" : "ym2612";
+            const patch = fmNormalizePatch(data.patch || data);
+            return { chip, patch };
+        },
+        toTFI(patch) {
+            const regs = fmPatchRegisters(
+                fmNormalizePatch(patch),
+                "ym2612",
+                YM2612_EG_RATE,
+            );
+            const bytes = new Uint8Array(42);
+            bytes[0] = regs.alg & 7;
+            bytes[1] = regs.fb & 7;
+            for (let i = 0; i < 4; i += 1) {
+                const o = regs.ops[i];
+                const base = 2 + i * 10;
+                const dt1 = o.dt1 & 7;
+                const dtByte =
+                    dt1 === 0 || dt1 === 4
+                        ? 3
+                        : dt1 < 4
+                          ? 3 + dt1
+                          : 3 - (dt1 - 4);
+                bytes[base] = o.mul & 15;
+                bytes[base + 1] = dtByte;
+                bytes[base + 2] = o.tl & 0x7f;
+                bytes[base + 3] = o.ks & 3;
+                bytes[base + 4] = o.ar & 31;
+                bytes[base + 5] = o.d1r & 31;
+                bytes[base + 6] = o.d2r & 31;
+                bytes[base + 7] = o.rr & 15;
+                bytes[base + 8] = o.sl & 15;
+                bytes[base + 9] = o.ssg & 15;
+            }
+            return bytes;
+        },
+        toShareCode(patch, chip = "ym2612", extra = {}) {
+            const payload = {
+                v: 1,
+                chip: chip === "ym2151" ? "ym2151" : "ym2612",
+                patch: fmNormalizePatch(patch),
+                name: String(extra.name || ""),
+                timerFx: String(extra.timerFx || "none"),
+            };
+            return "FM1." + fmBase64UrlEncode(JSON.stringify(payload));
+        },
+        fromShareCode(code) {
+            let text = String(code || "").trim();
+            if (text.startsWith("FM1.")) text = text.slice(4);
+            if (!text) throw new Error("Share code is empty.");
+            let data;
+            try {
+                data = JSON.parse(fmBase64UrlDecode(text));
+            } catch (error) {
+                throw new Error("Share code is not valid.");
+            }
+            if (!data || typeof data !== "object" || data.v !== 1) {
+                throw new Error("Unsupported share code version.");
+            }
+            if (data.chip !== "ym2612" && data.chip !== "ym2151") {
+                throw new Error("Share code has an unknown chip.");
+            }
+            if (!data.patch || typeof data.patch !== "object") {
+                throw new Error("Share code has no patch data.");
+            }
+            return {
+                chip: data.chip,
+                patch: fmNormalizePatch(data.patch),
+                name: String(data.name || ""),
+                timerFx: String(data.timerFx || "none"),
+            };
+        },
+        fromTFI(input) {
+            const bytes =
+                input instanceof Uint8Array ? input : new Uint8Array(input);
+            if (bytes.length !== 42) {
+                throw new Error("A TFI instrument must be exactly 42 bytes.");
+            }
+            const alg = bytes[0] & 7;
+            const fb = bytes[1] & 7;
+            const patch = { alg, fb, mul: [], dt: [], dt2: [0, 0, 0, 0], level: [], ks: [], ssg: [], env: [], lfo: null };
+            for (let i = 0; i < 4; i += 1) {
+                const base = 2 + i * 10;
+                const mul = bytes[base] & 15;
+                const dtByte = bytes[base + 1] & 15;
+                const v = dtByte - 3;
+                const dt1 = v >= 0 ? v : 4 + Math.abs(v);
+                const tl = bytes[base + 2] & 0x7f;
+                const ks = bytes[base + 3] & 3;
+                const ar = bytes[base + 4] & 31;
+                const d1r = bytes[base + 5] & 31;
+                const d2r = bytes[base + 6] & 31;
+                const rr = bytes[base + 7] & 15;
+                const sl = bytes[base + 8] & 15;
+                const ssg = bytes[base + 9] & 15;
+                patch.mul.push(mul);
+                patch.dt.push(dt1);
+                patch.level.push(
+                    tl >= 127 ? 0 : clamp(Math.pow(10, -(tl * 0.75) / 20), 0, 1),
+                );
+                patch.ks.push(ks);
+                patch.ssg.push(ssg);
+                patch.env.push({
+                    a: fmEgRateToSeconds(ar, YM2612_EG_RATE, "attack"),
+                    d: fmEgRateToSeconds(d1r, YM2612_EG_RATE, "decay"),
+                    s: sl === 0 ? 1 : Math.pow(10, -(sl * 3) / 20),
+                    r: fmEgRateToSeconds(rr, YM2612_EG_RATE, "release"),
+                    d2: d2r ? fmEgRateToSeconds(d2r, YM2612_EG_RATE, "decay") : 0,
+                });
+            }
+            return { chip: "ym2612", patch: fmNormalizePatch(patch) };
+        },
+    };
+
+    // ---- Procedural 8-bit drum samples for the YM2612 DAC channel ---------
+
+    const FM_DRUM_CACHE = Object.create(null);
+    function fmDrumSample(kind) {
+        const key = String(kind || "snare");
+        if (FM_DRUM_CACHE[key]) return FM_DRUM_CACHE[key];
+        const rate = 22050;
+        let seed = 0x1234abcd;
+        const noise = () => {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+            return (seed / 4294967296) * 2 - 1;
+        };
+        const make = (seconds, fn) => {
+            const n = Math.max(1, Math.round(seconds * rate));
+            const out = new Float32Array(n);
+            for (let i = 0; i < n; i += 1) {
+                out[i] = clamp(fn(i / rate, i / n, i), -0.95, 0.95);
+            }
+            return out;
+        };
+        let data;
+        if (key === "kick") {
+            data = make(0.32, (t) => {
+                const phase =
+                    TAU *
+                    (48 * t + (120 / 32) * (1 - Math.exp(-32 * t)));
+                const body = Math.sin(phase) * Math.exp(-t * 10);
+                const click = t < 0.004 ? (1 - t / 0.004) * 0.35 : 0;
+                return (body * 0.9 + click) * 0.85;
+            });
+        } else if (key === "tom") {
+            data = make(0.26, (t) => {
+                const phase =
+                    TAU * (92 * t + (70 / 26) * (1 - Math.exp(-26 * t)));
+                return Math.sin(phase) * Math.exp(-t * 11) * 0.8;
+            });
+        } else if (key === "clap") {
+            data = make(0.19, (t) => {
+                const burst =
+                    t < 0.012
+                        ? 1
+                        : t < 0.024
+                          ? 0.8
+                          : t < 0.036
+                            ? 0.9
+                            : 1;
+                const env = Math.exp(-(t % 0.012 === t ? t : 0) * 3) * Math.exp(-t * 20);
+                return noise() * burst * env * 0.7;
+            });
+        } else if (key === "hat" || key === "shaker") {
+            let last = 0;
+            const decay = key === "hat" ? 68 : 34;
+            const length = key === "hat" ? 0.07 : 0.11;
+            data = make(length, (t) => {
+                const n = noise();
+                const high = n - last;
+                last = n;
+                return high * Math.exp(-t * decay) * 0.5;
+            });
+        } else if (key === "rim") {
+            data = make(0.045, (t) =>
+                (Math.sin(TAU * 940 * t) * 0.5 + noise() * 0.35) * Math.exp(-t * 95),
+            );
+        } else {
+            // Snare: tone plus bright noise.
+            data = make(0.21, (t) => {
+                const tone = Math.sin(TAU * 185 * t) * Math.exp(-t * 26) * 0.4;
+                const hiss = noise() * Math.exp(-t * 22) * 0.62;
+                return tone + hiss;
+            });
+        }
+        const sample = { data, rate, kind: key };
+        FM_DRUM_CACHE[key] = sample;
+        return sample;
+    }
+
+    function fmPrepareDacSample(source, options = {}) {
+        let data;
+        let sampleRate = 22050;
+        if (source && typeof source.getChannelData === "function") {
+            const channels = Math.max(1, Number(source.numberOfChannels) || 1);
+            sampleRate = Number(source.sampleRate) || sampleRate;
+            const length = source.length || source.getChannelData(0).length;
+            data = new Float32Array(length);
+            for (let c = 0; c < channels; c += 1) {
+                const channel = source.getChannelData(c);
+                for (let i = 0; i < length; i += 1) {
+                    data[i] += channel[i] / channels;
+                }
+            }
+        } else if (source instanceof Float32Array) {
+            data = new Float32Array(source);
+        } else if (Array.isArray(source)) {
+            data = Float32Array.from(source);
+        } else if (source && source.data) {
+            data = Float32Array.from(source.data);
+            sampleRate = Number(source.rate) || sampleRate;
+        } else {
+            throw new Error("DAC sample needs audio data.");
+        }
+        const originalLength = data.length;
+        const opts = options && typeof options === "object" ? options : {};
+        let trimStart = clamp(Number(opts.trimStart) || 0, 0, 1);
+        let trimEnd = opts.trimEnd === undefined ? 1 : clamp(Number(opts.trimEnd), 0, 1);
+        if (trimEnd <= trimStart) {
+            trimStart = 0;
+            trimEnd = 1;
+        }
+        let start = Math.floor(trimStart * originalLength);
+        let end = Math.floor(trimEnd * originalLength);
+        if (originalLength > 0) {
+            if (end - start < 32) {
+                end = Math.min(originalLength, start + 32);
+                if (end - start < 32) start = Math.max(0, end - 32);
+            }
+            if (start >= originalLength) {
+                start = Math.max(0, originalLength - 32);
+                end = originalLength;
+            }
+        }
+        const sliced = originalLength
+            ? data.slice(start, Math.max(start, end))
+            : new Float32Array(0);
+        const gain = clamp(Number.isFinite(Number(opts.gain)) ? Number(opts.gain) : 1, 0, 4);
+        if (gain !== 1) {
+            for (let i = 0; i < sliced.length; i += 1) sliced[i] *= gain;
+        }
+        if (opts.normalize && sliced.length) {
+            let peak = 0;
+            for (let i = 0; i < sliced.length; i += 1) {
+                peak = Math.max(peak, Math.abs(sliced[i]));
+            }
+            if (peak > 1e-6) {
+                const scale = 0.9 / peak;
+                for (let i = 0; i < sliced.length; i += 1) sliced[i] *= scale;
+            }
+        }
+        const pitch = clamp(
+            Number.isFinite(Number(opts.pitch)) ? Number(opts.pitch) : 1,
+            0.25,
+            4,
+        );
+        const rate = clamp(sampleRate * pitch, 4000, 96000);
+        const len = sliced.length;
+        let loopStart = clamp(Number(opts.loopStart) || 0, 0, 1) * len;
+        let loopEnd = (opts.loopEnd === undefined ? 1 : clamp(Number(opts.loopEnd), 0, 1)) * len;
+        loopStart = Math.floor(loopStart);
+        loopEnd = Math.ceil(loopEnd);
+        if (loopEnd <= loopStart) {
+            loopStart = 0;
+            loopEnd = len;
+        }
+        return {
+            data: sliced,
+            rate,
+            loop: Boolean(opts.loop),
+            loopStart,
+            loopEnd,
+            originalLength,
+            rateOut: rate,
+        };
     }
 
     const FM_PATCH_REGISTERS = new WeakMap();
@@ -1800,6 +2697,7 @@
                     : 0,
                 sl: fmSustainLevel(env.s),
                 rr: fmSecondsToRate(env.r, egRate, "release"),
+                ssg: clamp(patch.ssg ? patch.ssg[op] | 0 : 0, 0, 15),
                 amEn: Boolean(
                     lfoOn && lfo.am > 0 && alg.carriers.includes(op),
                 ),
@@ -1830,6 +2728,8 @@
             this.dacBits = options.dacBits || 9;
             this.onIRQ =
                 typeof options.onIRQ === "function" ? options.onIRQ : null;
+            this.onWrite =
+                typeof options.onWrite === "function" ? options.onWrite : null;
             this.reset();
         }
 
@@ -1847,6 +2747,7 @@
             this.lfoStamp = 1;
             this.lfoEnabled = false;
             this.lfoIdx = 0;
+            this.lfoPmIndex = 0;
             this.lfoAmBase = 63;
             this.lfoAmValue = 0;
             this.lfrq = 0;
@@ -1879,6 +2780,24 @@
             this.csmCh3On = false;
             this.dacEnabled = false;
             this.dacValue = 0x80;
+            this.dacPlayback = {
+                active: false,
+                samples: null,
+                position: 0,
+                step: 0,
+                gain: 1,
+                fade: 1,
+                stopping: false,
+                rate: 22050,
+                baseFreq: 57,
+                rateScale: 1,
+                loop: false,
+                loopStart: 0,
+                loopEnd: 0,
+            };
+            this._fxTimerA = false;
+            this._fxTimerB = false;
+            this._fxCsm = false;
             this.noiseEnable = false;
             this.noiseFreq = 0;
             this.egCarry = 0;
@@ -1918,6 +2837,10 @@
                 volume: 1,
                 volumeTl: 0,
                 pitchMod: 1,
+                timerPitch: 1,
+                modDepth: 1,
+                timerFx: null,
+                incomingDelay: [],
                 _pmStamp: -1,
                 ops: [],
             };
@@ -1941,6 +2864,8 @@
                     keyed: false,
                     phase: 0,
                     out: 0,
+                    prevOut: 0,
+                    ssgPhase: 0,
                     baseFreq: 440,
                     ratio: 0.5,
                     extraFnum: 0,
@@ -1960,6 +2885,29 @@
             const flags = [false, false, false, false];
             for (const c of layout.carriers) flags[c] = true;
             voice.isCarrier = flags;
+            const delays = FM_PIPELINE_DELAY[this.family][alg] || [];
+            voice.incomingDelay = layout.incoming.map((sources, opIndex) =>
+                sources.map((source) =>
+                    delays.some(([from, to]) => from === source && to === opIndex),
+                ),
+            );
+        }
+
+        ym2612KeyCode(fnum, block) {
+            const f = fnum & 0x7ff;
+            const f11 = (f >> 10) & 1;
+            const f10 = (f >> 9) & 1;
+            const f9 = (f >> 8) & 1;
+            const f8 = (f >> 7) & 1;
+            const n3 =
+                (f11 & (f10 | f9 | f8)) | ((1 - f11) & f10 & f9 & f8);
+            return ((block & 7) << 2) | (f11 << 1) | n3;
+        }
+
+        opmKeyCode(kc) {
+            const octave = (kc >> 4) & 7;
+            const semitone = YM2151_CODE_TO_SEMITONE[kc & 0x0f] | 0;
+            return ((octave & 7) << 2) | ((semitone >> 1) & 3);
         }
 
         refreshVoice(voice) {
@@ -1972,38 +2920,68 @@
                     ? fmYm2612Freq(voice.fnum, voice.block)
                     : fmYm2151Freq(voice.kc, voice.kf);
             voice.baseFreq = base;
+            const unitHz =
+                (this.family === "ym2612"
+                    ? YM2612_SAMPLE_RATE
+                    : YM2151_SAMPLE_RATE) / 1048576;
+            const chanKey =
+                this.family === "ym2612"
+                    ? this.ym2612KeyCode(voice.fnum, voice.block)
+                    : this.opmKeyCode(voice.kc);
             for (let i = 0; i < 4; i += 1) {
                 const op = voice.ops[i];
                 let opBase = base;
+                let opKey = chanKey;
                 if (special && i < 3) {
                     opBase = fmYm2612Freq(op.extraFnum, op.extraBlock);
+                    opKey = this.ym2612KeyCode(op.extraFnum, op.extraBlock);
                 }
-                op.baseFreq = opBase;
                 const dt1 = op.dt1 & 7;
-                const units =
-                    dt1 === 0 || dt1 === 4 ? 0 : dt1 < 4 ? dt1 : -(dt1 - 4);
-                let cents = units * 3.5;
-                if (this.family === "ym2151") {
-                    cents += FM_DT2_CENTS[op.dt2 & 3];
+                let delta = 0;
+                const magnitude = dt1 & 3;
+                if (magnitude > 0 && opBase > 0) {
+                    const units = FM_DETUNE_TABLE[opKey & 31][magnitude];
+                    delta = dt1 & 4 ? -units : units;
                 }
-                op.ratio =
-                    (op.mul === 0 ? 0.5 : op.mul) *
-                    Math.pow(2, cents / 1200);
+                const units = opBase / unitHz;
+                op.baseFreq = Math.max(0, units + delta) * unitHz;
+                let ratio = op.mul === 0 ? 0.5 : op.mul;
+                if (this.family === "ym2151") {
+                    ratio *= Math.pow(2, FM_DT2_CENTS[op.dt2 & 3] / 1200);
+                }
+                op.ratio = ratio;
             }
         }
 
         updatePitchMod(voice) {
-            let cents = 0;
+            const depth = voice.modDepth === undefined ? 1 : voice.modDepth;
+            let mod = 1;
             if (this.family === "ym2612") {
-                cents =
-                    FM_YM2612_PMS_CENTS[voice.pms & 7] * this.lfoPmNorm;
+                const pms = voice.pms & 7;
+                const f = voice.fnum & 0x7ff;
+                if (pms > 0 && f > 0) {
+                    const lfoStep = this.lfoPmIndex & 31;
+                    let l = lfoStep & 15;
+                    if (l & 8) l ^= 15;
+                    const fh = f >> 4;
+                    let fm =
+                        (fh >> FM_OPN_PM_SH1[pms][l]) +
+                        (fh >> FM_OPN_PM_SH2[pms][l]);
+                    if (pms > 5) fm <<= pms - 5;
+                    fm >>= 2;
+                    const next = lfoStep & 16 ? f - fm : f + fm;
+                    mod = Math.max(0.01, next) / f;
+                    mod = 1 + (mod - 1) * depth;
+                }
             } else if (this.pmd > 0) {
-                cents =
+                const cents =
                     FM_YM2151_PMS_CENTS[voice.pms & 7] *
                     (this.pmd / 127) *
-                    this.lfoPmNorm;
+                    this.lfoPmNorm *
+                    depth;
+                mod = cents === 0 ? 1 : Math.pow(2, cents / 1200);
             }
-            voice.pitchMod = cents === 0 ? 1 : Math.pow(2, cents / 1200);
+            voice.pitchMod = mod * (voice.timerPitch || 1);
         }
 
         keyCodeFor(voice) {
@@ -2036,9 +3014,11 @@
         }
 
         amUnits(voice) {
+            const depth =
+                voice.modDepth === undefined ? 1 : voice.modDepth;
             if (this.family === "ym2612") {
                 return (
-                    this.lfoAmBase * FM_YM2612_AMS_SCALE[voice.ams & 3]
+                    this.lfoAmBase * FM_YM2612_AMS_SCALE[voice.ams & 3] * depth
                 );
             }
             const ams = voice.ams & 3;
@@ -2046,7 +3026,8 @@
             return (
                 (this.lfoAmValue / 255) *
                 (this.amd / 127) *
-                (FM_YM2151_AMS_DB[ams] / 0.09375)
+                (FM_YM2151_AMS_DB[ams] / 0.09375) *
+                depth
             );
         }
 
@@ -2078,7 +3059,42 @@
             voice.volumeTl = fmTlForGain(voice.volume);
         }
 
+        setModulation(channel, depth) {
+            const voice = this.channels[channel];
+            if (!voice) return;
+            const d = Number(depth);
+            voice.modDepth = Number.isFinite(d) ? clamp(d, 0, 1) : 1;
+            voice._pmStamp = -1;
+        }
+
         // ---- envelope generator ------------------------------------------
+
+        ssgAttenuation(op) {
+            const R = FM_ATT_MAX;
+            const mode = op.ssg & 7;
+            const phase = op.ssgPhase;
+            const saw = (phase % 1024) / 1023;
+            const cyc = phase % 2048;
+            const tri = cyc < 1024 ? cyc / 1023 : (2048 - cyc) / 1023;
+            switch (mode) {
+                case 0:
+                    return R * saw;
+                case 1:
+                    return R * Math.min(1, phase / 1023);
+                case 2:
+                    return R * tri;
+                case 3:
+                    return phase >= 1023 ? 0 : R * (phase / 1023);
+                case 4:
+                    return R * (1 - saw);
+                case 5:
+                    return phase >= 1023 ? 0 : R * (1 - phase / 1023);
+                case 6:
+                    return R * (1 - tri);
+                default:
+                    return phase >= 2047 ? R : R * tri;
+            }
+        }
 
         tickEnvelopes() {
             for (let c = 0; c < this.channels.length; c += 1) {
@@ -2106,17 +3122,38 @@
                         k = egRateIncrement(rate);
                         if (rate >= 63) k = 64;
                     }
+                    const ssgOn =
+                        this.family === "ym2612" &&
+                        (op.ssg & 0x08) !== 0 &&
+                        op.stage !== 4;
                     if (op.stage === 1) {
-                        // Exponential approach to full level (0 dB).
+                        // Exponential approach to full level (0 dB), table based.
                         if (k > 0) {
                             if (k >= 64) op.att = 0;
-                            else op.att *= Math.exp(-k / 16);
+                            else op.att *= FM_ATTACK_FACTOR[rawR & 31];
                             if (op.att <= 0.5) {
                                 op.att = 0;
-                                op.stage =
-                                    this.sustainTarget(op) <= 0 ? 3 : 2;
+                                if (ssgOn) {
+                                    op.stage = 2;
+                                    op.ssgPhase = 0;
+                                } else {
+                                    op.stage =
+                                        this.sustainTarget(op) <= 0 ? 3 : 2;
+                                }
                             }
                         }
+                    } else if (ssgOn && op.keyed && (op.stage === 2 || op.stage === 3)) {
+                        const mode = op.ssg & 7;
+                        const loops =
+                            mode === 0 || mode === 2 || mode === 4 || mode === 6;
+                        const period = mode === 2 || mode === 6 ? 2048 : 1024;
+                        if (k > 0) {
+                            const next = op.ssgPhase + k * 4;
+                            const limit = mode === 7 ? 2047 : period - 1;
+                            op.ssgPhase = loops ? next % period : Math.min(limit, next);
+                        }
+                        op.stage = 2;
+                        op.att = this.ssgAttenuation(op);
                     } else if (op.stage === 2) {
                         if (k > 0) {
                             const target = this.sustainTarget(op);
@@ -2171,7 +3208,8 @@
                 const step = c >> 2;
                 const shape = FM_YM2612_PM_SHAPE[step & 15];
                 const norm = (step & 16 ? -1 : 1) * shape;
-                if (norm !== this.lfoPmNorm) {
+                if (step !== this.lfoPmIndex) {
+                    this.lfoPmIndex = step;
                     this.lfoPmNorm = norm;
                     this.lfoStamp += 1;
                 }
@@ -2286,6 +3324,149 @@
                 this.timerB.flag = true;
                 this.fireIRQ();
             }
+            this.advanceTimerEffects(isA);
+        }
+
+        setTimerEffect(channel, mode, info = {}) {
+            const voice = this.channels[channel];
+            if (!voice) return;
+            const m = mode && mode !== "none" ? String(mode) : "";
+            if (!m) {
+                voice.timerFx = null;
+                voice.timerPitch = 1;
+                voice._pmStamp = -1;
+                this.releaseFxTimerIfIdle();
+                return;
+            }
+            const rate = clamp(Number(info.fxRate) || 24, 8, 90);
+            if (
+                m === "csm-snare" &&
+                this.family === "ym2612" &&
+                channel === 2
+            ) {
+                voice.timerFx = { mode: m, step: 0 };
+                voice.timerPitch = 1;
+                voice._pmStamp = -1;
+                this.ch3Special = true;
+                this.ch3Csm = true;
+                this._fxCsm = true;
+                const base = Number(info.freq) > 0 ? Number(info.freq) : 300;
+                const ratios = [1.47, 2.09, 2.57];
+                for (let i = 0; i < 3; i += 1) {
+                    const op = voice.ops[i];
+                    const f = fmFreqToYm2612(base * ratios[i]);
+                    op.extraHigh = f.high;
+                    op.extraBlock = (f.high >> 3) & 7;
+                    op.extraFnum = f.fnum;
+                }
+                this.refreshVoice(voice);
+                this.timerA.reload =
+                    1024 -
+                    clamp(
+                        Math.round(YM2612_SAMPLE_RATE / clamp(rate * 3, 20, 180)),
+                        1,
+                        1023,
+                    );
+                this.timerA.running = true;
+                this._fxTimerA = true;
+                return;
+            }
+            const mapped = m === "csm-snare" ? "stepped-vibrato" : m;
+            voice.timerFx = {
+                mode: mapped,
+                step: 0,
+                seed: ((channel + 1) * 2654435761) >>> 0,
+            };
+            voice.timerPitch = 1;
+            voice._pmStamp = -1;
+            const useTimerA =
+                this.family === "ym2612" || mapped === "timer-arpeggio";
+            if (useTimerA) {
+                if (this.family === "ym2612") {
+                    this.timerA.reload =
+                        1024 -
+                        clamp(
+                            Math.round(YM2612_SAMPLE_RATE / (rate * 2)),
+                            1,
+                            1023,
+                        );
+                } else {
+                    this.timerA.reload =
+                        1024 -
+                        clamp(
+                            Math.round(YM2151_CLOCK / (64 * rate)),
+                            1,
+                            1023,
+                        );
+                }
+                this.timerA.running = true;
+                this._fxTimerA = true;
+            } else {
+                this.timerB.reload =
+                    256 -
+                    clamp(
+                        Math.round(YM2151_CLOCK / (1024 * rate)),
+                        1,
+                        255,
+                    );
+                this.timerB.running = true;
+                this._fxTimerB = true;
+            }
+        }
+
+        releaseFxTimerIfIdle() {
+            let usesA = false;
+            let usesB = false;
+            let usesCsm = false;
+            for (const voice of this.channels) {
+                if (!voice.timerFx) continue;
+                if (voice.timerFx.mode === "csm-snare") usesCsm = true;
+                if (this.family === "ym2612" || voice.timerFx.mode === "timer-arpeggio") {
+                    usesA = true;
+                } else {
+                    usesB = true;
+                }
+            }
+            if (!usesA && this._fxTimerA) {
+                this.timerA.running = false;
+                this._fxTimerA = false;
+            }
+            if (!usesB && this._fxTimerB) {
+                this.timerB.running = false;
+                this._fxTimerB = false;
+            }
+            if (!usesCsm && this._fxCsm) {
+                this.ch3Csm = false;
+                this.ch3Special = false;
+                this._fxCsm = false;
+                if (this.channels[2]) this.refreshVoice(this.channels[2]);
+            }
+        }
+
+        advanceTimerEffects(isA) {
+            for (const voice of this.channels) {
+                const fx = voice.timerFx;
+                if (!fx || !voice.active) continue;
+                if (fx.mode === "csm-snare") continue;
+                const wantA =
+                    this.family === "ym2612" || fx.mode === "timer-arpeggio";
+                if (isA !== wantA) continue;
+                fx.step += 1;
+                let pitch = 1;
+                if (fx.mode === "timer-arpeggio") {
+                    const semis = [0, 4, 7, 12][fx.step % 4];
+                    pitch = Math.pow(2, semis / 12);
+                } else if (fx.mode === "stepped-vibrato") {
+                    const cents = [-45, 0, 45, 0][fx.step % 4];
+                    pitch = Math.pow(2, cents / 1200);
+                } else if (fx.mode === "sample-hold") {
+                    fx.seed = (fx.seed * 1664525 + 1013904223) >>> 0;
+                    const semis = ((fx.seed >>> 16) % 25) - 12;
+                    pitch = Math.pow(2, semis / 12);
+                }
+                voice.timerPitch = pitch;
+                voice._pmStamp = -1;
+            }
         }
 
         stepTimers(dt) {
@@ -2330,6 +3511,7 @@
             const addr = address & 0xff;
             const v = value & 0xff;
             const b = bank ? 1 : 0;
+            if (typeof this.onWrite === "function") this.onWrite(addr, v, b);
             if (addr >= 0x30 && addr <= 0x9f) {
                 const group = (addr - 0x30) >> 4;
                 const low = addr & 0x0f;
@@ -2342,12 +3524,12 @@
                     op.dt1 = (v >> 4) & 7;
                     op.mul = v & 0x0f;
                 } else if (group === 1) {
+                    op.amEn = Boolean(v & 0x80);
                     op.tl = v & 0x7f;
                 } else if (group === 2) {
                     op.ks = (v >> 6) & 3;
                     op.ar = v & 0x1f;
                 } else if (group === 3) {
-                    op.amEn = Boolean(v & 0x80);
                     op.d1r = v & 0x1f;
                 } else if (group === 4) {
                     op.d2r = v & 0x1f;
@@ -2355,7 +3537,8 @@
                     op.sl = (v >> 4) & 0x0f;
                     op.rr = v & 0x0f;
                 } else {
-                    op.ssg = v & 0x0f; // stored only; SSG-EG is not modeled
+                    op.ssg = v & 0x0f;
+                    op.ssgPhase = 0;
                 }
                 this.refreshVoice(voice);
                 return;
@@ -2368,6 +3551,7 @@
                         if (!this.lfoEnabled) {
                             this.lfoPos = 0;
                             this.lfoPmNorm = 0;
+                            this.lfoPmIndex = 0;
                             this.lfoAmBase = 63;
                             this.lfoStamp += 1;
                         }
@@ -2475,6 +3659,7 @@
         writeOpm(address, value) {
             const addr = address & 0xff;
             const v = value & 0xff;
+            if (typeof this.onWrite === "function") this.onWrite(addr, v, 2);
             if (addr >= 0x40) {
                 const group = (addr - 0x40) >> 5;
                 const rel = (addr - 0x40) & 0x1f;
@@ -2582,6 +3767,51 @@
             }
         }
 
+        playDacSample(samples, sampleRate, gain = 1, options = {}) {
+            if (this.family !== "ym2612" || !samples || !samples.length) {
+                return false;
+            }
+            const rate = clamp(Number(sampleRate) || 22050, 4000, 96000);
+            const opts = options && typeof options === "object" ? options : {};
+            const n = samples.length;
+            let loopStart = clamp(
+                Math.floor(Number(opts.loopStart) || 0),
+                0,
+                Math.max(0, n - 1),
+            );
+            let loopEnd = clamp(
+                Math.ceil(Number(opts.loopEnd) || n),
+                loopStart + 1,
+                n,
+            );
+            if (!(loopEnd > loopStart)) {
+                loopStart = 0;
+                loopEnd = n;
+            }
+            this.dacPlayback = {
+                active: true,
+                samples,
+                position: 0,
+                step: rate / (OUTPUT_RATE * 2),
+                gain: clamp(Number(gain) || 0, 0, 2),
+                fade: 1,
+                stopping: false,
+                rate,
+                baseFreq: 57,
+                rateScale: 1,
+                loop: Boolean(opts.loop),
+                loopStart,
+                loopEnd,
+            };
+            return true;
+        }
+
+        stopDacSample() {
+            if (this.dacPlayback.active) {
+                this.dacPlayback.stopping = true;
+            }
+        }
+
         // ---- patch and studio helpers ------------------------------------
 
         applyYm2612Patch(channel, regs, info) {
@@ -2603,15 +3833,15 @@
                 const o = regs.ops[op];
                 const base = op * 4 + local;
                 w(0x30 + base, ((o.dt1 & 7) << 4) | (o.mul & 0x0f));
-                w(0x40 + base, o.tl & 0x7f);
+                w(0x40 + base, (o.amEn ? 0x80 : 0) | (o.tl & 0x7f));
                 w(0x50 + base, ((o.ks & 3) << 6) | (o.ar & 0x1f));
-                w(0x60 + base, (o.amEn ? 0x80 : 0) | (o.d1r & 0x1f));
+                w(0x60 + base, o.d1r & 0x1f);
                 w(0x70 + base, o.d2r & 0x1f);
                 w(
                     0x80 + base,
                     ((o.sl & 0x0f) << 4) | (o.rr & 0x0f),
                 );
-                w(0x90 + base, 0);
+                w(0x90 + base, o.ssg & 0x0f);
             }
             if (regs.lfoOn) {
                 this.writeRegister(0x22, regs.lfoValue & 0xff, 0);
@@ -2705,15 +3935,30 @@
             }
             const timersRunning =
                 this.timerA.running || this.timerB.running;
-            if (!anyActive && !timersRunning) return out;
+            const dacRunning =
+                this.family === "ym2612" &&
+                (this.dacPlayback.active || this.dacEnabled);
+            if (!anyActive && !timersRunning && !dacRunning) return out;
             const internalRate = OUTPUT_RATE * 2;
             const dt = 1 / internalRate;
             const frameDt = 1 / OUTPUT_RATE;
             const steps = 1 << (this.dacBits - 1);
+            const stereo = this.stereo;
+            const isYm = this.family === "ym2612";
             for (let frame = 0; frame < frames; frame += 1) {
                 this.stepLfo(frameDt);
                 let left = 0;
                 let right = 0;
+                let dacSum = 0;
+                const dac = this.dacPlayback;
+                if (isYm && dac.active && dac.stopping) {
+                    dac.fade -= 1 / (0.008 * OUTPUT_RATE);
+                    if (dac.fade <= 0) {
+                        dac.fade = 0;
+                        dac.active = false;
+                        dac.samples = null;
+                    }
+                }
                 for (let sub = 0; sub < 2; sub += 1) {
                     this.stepTimers(dt);
                     this.egCarry += this.egRate * dt;
@@ -2723,6 +3968,58 @@
                         for (let t = 0; t < ticks; t += 1) {
                             this.tickEnvelopes();
                         }
+                    }
+                    if (isYm && dacRunning) {
+                        let rawDac = 0;
+                        if (dac.active && dac.samples) {
+                            const n = dac.samples.length;
+                            const looping = Boolean(dac.loop);
+                            const loopEnd = looping
+                                ? clamp(
+                                      Math.ceil(Number(dac.loopEnd) || n),
+                                      1,
+                                      n,
+                                  )
+                                : n;
+                            const loopStart = looping
+                                ? clamp(
+                                      Math.floor(Number(dac.loopStart) || 0),
+                                      0,
+                                      loopEnd - 1,
+                                  )
+                                : 0;
+                            const span = loopEnd - loopStart;
+                            if (looping && span > 0 && dac.position >= loopEnd) {
+                                dac.position =
+                                    loopStart +
+                                    ((dac.position - loopStart) % span);
+                            }
+                            const pos = Math.floor(dac.position);
+                            if (pos < n) {
+                                rawDac =
+                                    dac.samples[pos] * dac.gain * dac.fade;
+                                dac.position += dac.step * dac.rateScale;
+                                if (looping && span > 0) {
+                                    if (dac.position >= loopEnd) {
+                                        dac.position =
+                                            loopStart +
+                                            ((dac.position - loopStart) % span);
+                                    }
+                                } else if (
+                                    dac.position >= n &&
+                                    !dac.stopping
+                                ) {
+                                    dac.active = false;
+                                    dac.samples = null;
+                                }
+                            } else {
+                                dac.active = false;
+                                dac.samples = null;
+                            }
+                        } else if (this.dacEnabled && !dac.active) {
+                            rawDac = ((this.dacValue & 0xff) - 128) / 128 * 0.42;
+                        }
+                        dacSum += fmYm2612LadderValue(rawDac);
                     }
                     for (let c = 0; c < voices.length; c += 1) {
                         const voice = voices[c];
@@ -2734,6 +4031,10 @@
                         const pm = voice.pitchMod;
                         let alive = false;
                         let carrierSum = 0;
+                        for (let i = 0; i < 4; i += 1) {
+                            const prev = voice.ops[i];
+                            prev.prevOut = prev.out;
+                        }
                         for (let opIndex = 0; opIndex < 4; opIndex += 1) {
                             const op = voice.ops[opIndex];
                             if (op.stage === 0) {
@@ -2750,9 +4051,14 @@
                             }
                             op.phase = phase;
                             const incoming = voice.incoming[opIndex];
+                            const incomingDelay =
+                                voice.incomingDelay[opIndex] || [];
                             let modulation = 0;
                             for (let m = 0; m < incoming.length; m += 1) {
-                                modulation += voice.ops[incoming[m]].out;
+                                const src = voice.ops[incoming[m]];
+                                modulation += incomingDelay[m]
+                                    ? src.prevOut
+                                    : src.out;
                             }
                             let feedback = 0;
                             if (opIndex === 0 && voice.feedback > 0) {
@@ -2761,7 +4067,7 @@
                                         voice.fbHistory[1]) *
                                     0.5;
                             }
-                            const raw = Math.sin(
+                            const raw = fmSinLookup(
                                 phase + modulation * 2.9 + feedback * 3.2,
                             );
                             if (opIndex === 0) {
@@ -2781,7 +4087,8 @@
                             carrierSum += voice.ops[voice.carriers[k]].out;
                         }
                         carrierSum /= voice.carrierCount;
-                        const value = carrierSum * 0.42;
+                        let value = carrierSum * 0.42;
+                        if (isYm) value = fmYm2612LadderValue(value);
                         const lGain = voice.panL ? voice.softPanL : 0;
                         const rGain = voice.panR ? voice.softPanR : 0;
                         left += value * lGain;
@@ -2790,9 +4097,14 @@
                 }
                 let l = left / 2;
                 let r = right / 2;
+                if (isYm) {
+                    const d = dacSum / 2;
+                    l += d;
+                    r = l;
+                }
                 l = clamp(l, -1.4, 1.4);
                 l = Math.round(l * steps) / steps;
-                if (this.stereo) {
+                if (stereo) {
                     r = clamp(r, -1.4, 1.4);
                     r = Math.round(r * steps) / steps;
                 } else {
@@ -2859,7 +4171,7 @@
         program(channel, info) {
             if (channel < 6) {
                 const regs = fmPatchRegisters(
-                    fmPatchFor(info.kind, info.category),
+                    fmPatchFor(info.kind, info.category, info.patch),
                     "ym2612",
                     YM2612_EG_RATE,
                 );
@@ -2876,11 +4188,54 @@
         }
 
         setPitch(channel, freq) {
+            const dac = this.fm.dacPlayback;
+            if (channel === 5 && dac.active) {
+                const f = clamp(Number(freq) || 57, 10, 4000);
+                dac.rateScale = clamp(f / dac.baseFreq, 0.25, 4);
+                return;
+            }
             if (channel < 6) this.fm.applyYm2612Pitch(channel, freq);
             else this.psg.setPitch(channel - 6, freq);
         }
 
+        setModulation(channel, depth) {
+            if (channel < 6) this.fm.setModulation(channel, depth);
+        }
+
+        setTimerEffect(channel, mode, info) {
+            this.fm.setTimerEffect(channel, mode, info);
+        }
+
+        playDacSample(channel, samples, sampleRate, gain, options) {
+            if (channel !== 5) return false;
+            // Release the FM operators on this channel so only DAC output remains.
+            this.writeRegister(0x28, 5, 0);
+            return this.fm.playDacSample(samples, sampleRate, gain, options);
+        }
+
+        stopDacSample(channel) {
+            if (channel === undefined || channel === 5) {
+                this.fm.stopDacSample();
+            }
+        }
+
+        setWriteLogger(logger) {
+            const fmLog =
+                typeof logger === "function"
+                    ? (addr, val, bank) => logger("fm", bank ? 1 : 0, addr, val)
+                    : null;
+            this.fm.onWrite = fmLog;
+            this.psg.onWrite =
+                typeof logger === "function"
+                    ? (byte) => logger("psg", 0, 0, byte)
+                    : null;
+        }
+
         noteOff(channel) {
+            if (channel === 5 && this.fm.dacPlayback.active) {
+                this.fm.stopDacSample();
+                return;
+            }
             if (channel < 6) {
                 this.writeRegister(
                     0x28,
@@ -2938,7 +4293,7 @@
 
         program(channel, info) {
             const regs = fmPatchRegisters(
-                fmPatchFor(info.kind, info.category),
+                fmPatchFor(info.kind, info.category, info.patch),
                 "ym2151",
                 YM2151_EG_RATE,
             );
@@ -2947,6 +4302,21 @@
 
         setVolume(channel, volume) {
             this.fm.setVolume(channel, volume);
+        }
+
+        setModulation(channel, depth) {
+            this.fm.setModulation(channel, depth);
+        }
+
+        setTimerEffect(channel, mode, info) {
+            this.fm.setTimerEffect(channel, mode, info);
+        }
+
+        setWriteLogger(logger) {
+            this.fm.onWrite =
+                typeof logger === "function"
+                    ? (addr, val) => logger("opm", 0, addr, val)
+                    : null;
         }
 
         setPitch(channel, freq) {
@@ -3036,8 +4406,10 @@
             resetStatus: "YM2612 · RESET",
             fallbackStatus: "YM2612 · FALLBACK",
             noiseSlots: [9],
-            kickSlots: [0, 1, 2, 3, 4, 5],
-            toneSlots: [0, 1, 2, 3, 4, 5, 6, 7, 8],
+            kickSlots: [0, 1, 2, 3, 4],
+            toneSlots: [0, 1, 2, 3, 4, 6, 7, 8],
+            dacSlots: [5],
+            dacDrums: ["kick", "snare", "tom"],
             hardwareEnvelope: true,
         },
         arcade_ym2151: {
@@ -3071,6 +4443,762 @@
                 source[upper * 2 + 1] * blend;
         }
         return output;
+    }
+
+    // Offline song renderer that records FM/PSG register writes and writes a
+    // standard VGM 1.71 file. Supports Genesis (YM2612 + SN76489) and Arcade
+    // YM2151, including PCM data blocks for YM2612 DAC samples, loop points,
+    // and GD3 tags.
+    function exportVgm(options = {}) {
+        const systemId = options.systemId;
+        const kind =
+            systemId === "arcade_ym2151"
+                ? "ym2151"
+                : systemId === "genesis_ym2612"
+                  ? "ym2612"
+                  : "";
+        if (!kind || !CHIP_SPECS[systemId]) {
+            throw new Error(
+                "VGM export is only available for Genesis YM2612 and Arcade YM2151.",
+            );
+        }
+        const spec = CHIP_SPECS[systemId];
+        const core = spec.create();
+        const voices = new Array(spec.slots).fill(null);
+        const logs = [];
+        let renderCursor = 0;
+        if (typeof core.setWriteLogger === "function") {
+            core.setWriteLogger((type, port, addr, value) => {
+                logs.push({
+                    sample: renderCursor,
+                    type,
+                    port,
+                    addr,
+                    value,
+                });
+            });
+        }
+        const notes = Array.isArray(options.notes) ? options.notes : [];
+        let maxEnd = 0;
+        const isDacNote = (note) =>
+            kind === "ym2612" &&
+            note.timerFx !== "csm-snare" &&
+            (Boolean(note.dacPcm && note.dacPcm.data) ||
+                (spec.dacDrums && spec.dacDrums.includes(note.kind)));
+        const pending = [];
+        const dacNotes = [];
+        for (const note of notes) {
+            if (!note) continue;
+            const at = Math.max(0, Number(note.at) || 0);
+            const duration = Math.max(0.03, Number(note.duration) || 0.22);
+            const freq = clamp(Number(note.freq) || 440, 16, 16000);
+            const channelKind =
+                note.channel ||
+                (NOISE_KINDS.includes(note.kind)
+                    ? "noise"
+                    : note.kind === "kick"
+                      ? "kick"
+                      : LOW_KINDS.includes(note.kind)
+                        ? "triangle"
+                        : "pulse");
+            const entry = {
+                note,
+                channelKind,
+                info: {
+                    kind: note.kind || "lead",
+                    category: note.category || channelKind,
+                    freq,
+                    volume: clamp(Number(note.volume ?? 0.7), 0, 1),
+                    pan: clamp(Number(note.pan) || 0, -1, 1),
+                    patch: note.patch || null,
+                    modulation: note.modulation,
+                },
+            };
+            maxEnd = Math.max(maxEnd, at + duration);
+            if (isDacNote(note)) {
+                dacNotes.push({ note, at, duration });
+                continue;
+            }
+            if (channelKind === "dac" && !note.dacPcm) continue;
+            pending.push({ type: "on", at, entry });
+            pending.push({ type: "off", at: at + duration, entry });
+            if (note.kind === "kick") {
+                pending.push({
+                    type: "pitch",
+                    at: at + duration * 0.16,
+                    entry,
+                    freq: freq * 1.08,
+                });
+                pending.push({
+                    type: "pitch",
+                    at: at + duration * 0.38,
+                    entry,
+                    freq: freq * 0.82,
+                });
+            }
+        }
+        pending.sort((a, b) => {
+            if (a.at !== b.at) return a.at - b.at;
+            const order = { off: 0, pitch: 1, on: 2 };
+            return (order[a.type] || 1) - (order[b.type] || 1);
+        });
+        const toneSlots =
+            kind === "ym2612"
+                ? spec.toneSlots.filter((slot) => slot !== 5)
+                : spec.toneSlots;
+        const candidates = (entry) => {
+            if (kind === "ym2151") return spec.toneSlots;
+            if (entry.note.timerFx === "csm-snare") return [2];
+            if (entry.channelKind === "noise") return spec.noiseSlots;
+            if (entry.channelKind === "kick" && spec.kickSlots) {
+                return spec.kickSlots;
+            }
+            return toneSlots;
+        };
+        const allocate = (entry, at) => {
+            const slots = candidates(entry);
+            let oldest = null;
+            for (const slot of slots) {
+                const voice = voices[slot];
+                if (!voice || voice.endAt <= at) return { slot };
+                if (!oldest || voice.endAt < oldest.voice.endAt) {
+                    oldest = { slot, voice };
+                }
+            }
+            return { slot: oldest.slot };
+        };
+        let totalSeconds = Math.max(
+            Number(options.seconds) || 0,
+            maxEnd + 0.08,
+            0.1,
+        );
+        let totalSamples = Math.max(4410, Math.ceil(totalSeconds * 44100));
+        const loopStartRaw = Number(options.loopStartSeconds);
+        const loopEndRaw = Number(options.loopEndSeconds);
+        const loopStartCandidate = Number.isFinite(loopStartRaw)
+            ? Math.max(0, Math.round(loopStartRaw * 44100))
+            : 0;
+        const loopEndCandidate = Number.isFinite(loopEndRaw)
+            ? Math.min(totalSamples, Math.round(loopEndRaw * 44100))
+            : 0;
+        const hasLoop =
+            Number.isFinite(loopStartRaw) &&
+            Number.isFinite(loopEndRaw) &&
+            loopEndCandidate > loopStartCandidate;
+        if (hasLoop) totalSamples = loopEndCandidate;
+        let index = 0;
+        while (renderCursor < totalSamples) {
+            while (
+                index < pending.length &&
+                Math.round(pending[index].at * 44100) <= renderCursor
+            ) {
+                const item = pending[index];
+                index += 1;
+                const entry = item.entry;
+                const note = entry.note;
+                if (item.type === "on") {
+                    const target = allocate(entry, item.at);
+                    entry.slot = target.slot;
+                    core.program(target.slot, entry.info);
+                    if (note.timerFx && note.timerFx !== "none") {
+                        core.setTimerEffect(target.slot, note.timerFx, entry.info);
+                    }
+                    voices[target.slot] = {
+                        entry,
+                        endAt: item.at + Math.max(0.03, Number(note.duration) || 0.22),
+                    };
+                } else if (item.type === "off") {
+                    if (entry.slot === undefined) continue;
+                    const current = voices[entry.slot];
+                    if (!current || current.entry !== entry) continue;
+                    core.noteOff(entry.slot);
+                    if (note.timerFx && note.timerFx !== "none") {
+                        core.setTimerEffect(entry.slot, "none");
+                    }
+                    voices[entry.slot] = null;
+                } else if (item.type === "pitch") {
+                    if (entry.slot === undefined) continue;
+                    const current = voices[entry.slot];
+                    if (!current || current.entry !== entry) continue;
+                    core.setPitch(entry.slot, item.freq);
+                }
+            }
+            const nextSample =
+                index < pending.length
+                    ? Math.min(
+                          totalSamples,
+                          Math.max(renderCursor + 1, Math.round(pending[index].at * 44100)),
+                      )
+                    : totalSamples;
+            const frames = Math.max(1, nextSample - renderCursor);
+            core.render(frames);
+            renderCursor += frames;
+        }
+        // ---- Mix YM2612 DAC notes into one 44.1 kHz mono PCM stream --------
+        let pcmBytes = [];
+        let dacFirstFrame = -1;
+        let dacLastFrame = -1;
+        if (kind === "ym2612" && dacNotes.length) {
+            const track = new Float32Array(totalSamples);
+            for (const { note, at, duration } of dacNotes) {
+                const cfg = note.dac && typeof note.dac === "object" ? note.dac : {};
+                let prepared;
+                if (note.dacPcm && note.dacPcm.data && note.dacPcm.data.length) {
+                    prepared = fmPrepareDacSample(
+                        { data: note.dacPcm.data, rate: note.dacPcm.rate || 22050 },
+                        {
+                            trimStart: cfg.trimStart,
+                            trimEnd: cfg.trimEnd,
+                            normalize: cfg.normalize,
+                            gain: cfg.gain,
+                            loop: cfg.loop,
+                            loopStart: cfg.loopStart,
+                            loopEnd: cfg.loopEnd,
+                            pitch: cfg.pitchTrack
+                                ? clamp(Number(note.dacPitch) || 1, 0.25, 4)
+                                : 1,
+                        },
+                    );
+                } else {
+                    const drum = fmDrumSample(note.kind);
+                    prepared = {
+                        data: drum.data,
+                        rate: drum.rate,
+                        loop: false,
+                        loopStart: 0,
+                        loopEnd: drum.data.length,
+                    };
+                }
+                if (!prepared.data.length) continue;
+                const gain = clamp(Number(note.volume ?? 0.72) * 1.1, 0, 1.5);
+                const stepFrames = prepared.rate / 44100;
+                const startFrame = clamp(Math.round(at * 44100), 0, totalSamples);
+                const loopOn = Boolean(prepared.loop && note.dacPcm);
+                const loopStart = clamp(prepared.loopStart | 0, 0, prepared.data.length - 1);
+                const loopEnd = clamp(prepared.loopEnd | 0, loopStart + 1, prepared.data.length);
+                const span = loopEnd - loopStart;
+                const maxFrames = loopOn
+                    ? Math.max(1, Math.round(Math.max(duration, 0.2) * 44100))
+                    : Math.ceil(prepared.data.length / stepFrames) + 1;
+                let position = 0;
+                for (let f = 0; f < maxFrames; f += 1) {
+                    const outFrame = startFrame + f;
+                    if (outFrame >= totalSamples) break;
+                    if (position >= prepared.data.length) {
+                        if (!loopOn) break;
+                        position =
+                            loopStart + ((position - loopStart) % span);
+                    }
+                    const i0 = Math.floor(position);
+                    const i1 = loopOn && i0 + 1 >= loopEnd ? loopStart : Math.min(prepared.data.length - 1, i0 + 1);
+                    const blend = position - i0;
+                    const value =
+                        (prepared.data[i0] * (1 - blend) + prepared.data[i1] * blend) * gain;
+                    track[outFrame] += value;
+                    position += stepFrames;
+                }
+                dacFirstFrame =
+                    dacFirstFrame < 0 ? startFrame : Math.min(dacFirstFrame, startFrame);
+                const endFrame = Math.min(
+                    totalSamples,
+                    startFrame + Math.min(maxFrames, totalSamples - startFrame),
+                );
+                dacLastFrame = Math.max(dacLastFrame, endFrame);
+            }
+            if (dacFirstFrame >= 0 && dacLastFrame > dacFirstFrame) {
+                // Trim silent edges.
+                let first = -1;
+                let last = -1;
+                for (let i = 0; i < totalSamples; i += 1) {
+                    if (Math.abs(track[i]) > 1e-4) {
+                        if (first < 0) first = i;
+                        last = i;
+                    }
+                }
+                if (first >= 0) {
+                    dacFirstFrame = first;
+                    dacLastFrame = last;
+                    pcmBytes = new Array(last - first + 1);
+                    for (let i = first; i <= last; i += 1) {
+                        const v = clamp(track[i], -1, 1);
+                        pcmBytes[i - first] = Math.round(v * 127) & 0xff;
+                    }
+                } else {
+                    dacFirstFrame = -1;
+                    dacLastFrame = -1;
+                }
+            }
+        }
+        // ---- Build command data -------------------------------------------
+        const data = [];
+        const pushRawWait = (samples) => {
+            let n = samples;
+            while (n > 0) {
+                if (n === 735) {
+                    data.push(0x62);
+                    n = 0;
+                } else if (n === 882) {
+                    data.push(0x63);
+                    n = 0;
+                } else {
+                    const wait = Math.min(0xffff, n);
+                    data.push(0x61, wait & 0xff, (wait >> 8) & 0xff);
+                    n -= wait;
+                }
+            }
+        };
+        if (pcmBytes.length) {
+            const size = pcmBytes.length;
+            data.push(
+                0x67,
+                0x66,
+                0x00,
+                size & 0xff,
+                (size >> 8) & 0xff,
+                (size >> 16) & 0xff,
+                (size >> 24) & 0xff,
+            );
+            for (let i = 0; i < pcmBytes.length; i += 1) {
+                data.push(pcmBytes[i] & 0xff);
+            }
+        }
+        const chipEvents = logs.map((log) => {
+            let bytes;
+            if (log.type === "fm") {
+                bytes = [log.port ? 0x53 : 0x52, log.addr & 0xff, log.value & 0xff];
+            } else if (log.type === "psg") {
+                bytes = [0x50, log.value & 0xff];
+            } else {
+                bytes = [0x54, log.addr & 0xff, log.value & 0xff];
+            }
+            return {
+                sample: clamp(log.sample, 0, totalSamples),
+                order: 0,
+                bytes,
+                wait: 0,
+            };
+        });
+        const dacEvents = [];
+        if (pcmBytes.length) {
+            const streamStart = clamp(dacFirstFrame, 0, Math.max(0, totalSamples - 1));
+            const setup = [0x52, 0x2b, 0x80, 0x52, 0xb6, 0xc0, 0xe0, 0, 0, 0, 0];
+            for (let j = 0; j < pcmBytes.length; j += 1) {
+                const sample = streamStart + j;
+                if (sample >= totalSamples) break;
+                if (j === 0) {
+                    dacEvents.push({
+                        sample,
+                        order: 1,
+                        bytes: [...setup, 0x81],
+                        wait: 1,
+                    });
+                } else {
+                    dacEvents.push({
+                        sample,
+                        order: 1,
+                        bytes: [0x81],
+                        wait: 1,
+                    });
+                }
+            }
+            const endSample = Math.min(
+                totalSamples,
+                streamStart + Math.min(pcmBytes.length, totalSamples - streamStart),
+            );
+            dacEvents.push({
+                sample: endSample,
+                order: 2,
+                bytes: [0x52, 0x2b, 0x00],
+                wait: 0,
+            });
+        }
+        const allEvents = chipEvents.concat(dacEvents);
+        allEvents.sort((a, b) => {
+            if (a.sample !== b.sample) return a.sample - b.sample;
+            return a.order - b.order;
+        });
+        const loopStartSample = hasLoop ? loopStartCandidate : 0;
+        let loopDataOffset =
+            hasLoop && loopStartSample === 0 ? data.length : null;
+        let cursor = 0;
+        const advanceWait = (samples) => {
+            let n = samples;
+            if (
+                hasLoop &&
+                loopDataOffset == null &&
+                cursor < loopStartSample &&
+                cursor + n >= loopStartSample
+            ) {
+                const part = loopStartSample - cursor;
+                if (part > 0) {
+                    pushRawWait(part);
+                    cursor += part;
+                }
+                loopDataOffset = data.length;
+                n -= part;
+            }
+            if (n > 0) {
+                pushRawWait(n);
+                cursor += n;
+            }
+        };
+        for (const ev of allEvents) {
+            if (cursor >= totalSamples && ev.sample >= totalSamples && ev.wait === 0) {
+                // Commands after the end (for example DAC disable at EOF) still fit.
+            }
+            const target = clamp(ev.sample, 0, totalSamples);
+            if (target > cursor) advanceWait(target - cursor);
+            if (
+                hasLoop &&
+                loopDataOffset == null &&
+                cursor >= loopStartSample
+            ) {
+                loopDataOffset = data.length;
+            }
+            if (cursor > totalSamples) break;
+            for (const byte of ev.bytes) data.push(byte & 0xff);
+            cursor += ev.wait || 0;
+            if (cursor > totalSamples) {
+                cursor = totalSamples;
+                break;
+            }
+            if (
+                hasLoop &&
+                loopDataOffset == null &&
+                cursor >= loopStartSample
+            ) {
+                loopDataOffset = data.length;
+            }
+        }
+        if (cursor < totalSamples) advanceWait(totalSamples - cursor);
+        data.push(0x66);
+        // ---- GD3 tag ------------------------------------------------------
+        const gd3In = options.gd3 && typeof options.gd3 === "object" ? options.gd3 : null;
+        const gd3Fields = gd3In
+            ? [
+                  gd3In.title,
+                  "",
+                  gd3In.game || "Chiptune Studio",
+                  "",
+                  gd3In.system ||
+                      (kind === "ym2612"
+                          ? "Genesis / YM2612 + PSG"
+                          : "Arcade / YM2151"),
+                  "",
+                  gd3In.author,
+                  "",
+                  gd3In.date || "",
+                  gd3In.ripper || "",
+                  gd3In.notes || "",
+              ]
+            : null;
+        const hasGd3 = Boolean(
+            gd3Fields && gd3Fields.some((field) => String(field || "").trim()),
+        );
+        const gd3Bytes = [];
+        if (hasGd3) {
+            gd3Bytes.push(0x47, 0x64, 0x33, 0x20, 0x00, 0x01, 0x00, 0x00);
+            const body = [];
+            for (const field of gd3Fields) {
+                const text = String(field || "");
+                for (let i = 0; i < text.length; i += 1) {
+                    const code = text.charCodeAt(i);
+                    body.push(code & 0xff, (code >> 8) & 0xff);
+                }
+                body.push(0, 0);
+            }
+            const len = body.length;
+            gd3Bytes.push(len & 0xff, (len >> 8) & 0xff, (len >> 16) & 0xff, (len >> 24) & 0xff);
+            for (const b of body) gd3Bytes.push(b);
+        }
+        const file = new Uint8Array(0x100 + data.length + gd3Bytes.length);
+        const view = new DataView(file.buffer);
+        const ascii = (offset, text) => {
+            for (let i = 0; i < text.length; i += 1) {
+                file[offset + i] = text.charCodeAt(i);
+            }
+        };
+        ascii(0x00, "Vgm ");
+        view.setUint32(0x04, file.length - 4, true);
+        view.setUint32(0x08, 0x00000171, true);
+        view.setUint32(0x0c, kind === "ym2612" ? 3579545 : 0, true);
+        view.setUint32(0x10, 0, true);
+        view.setUint32(
+            0x14,
+            hasGd3 ? 0x100 + data.length - 0x14 : 0,
+            true,
+        );
+        view.setUint32(0x18, totalSamples, true);
+        if (hasLoop && loopDataOffset != null) {
+            view.setUint32(0x1c, 0x100 + loopDataOffset - 0x1c, true);
+            view.setUint32(0x20, loopEndCandidate - loopStartCandidate, true);
+        } else {
+            view.setUint32(0x1c, 0, true);
+            view.setUint32(0x20, 0, true);
+        }
+        view.setUint32(0x24, 60, true);
+        view.setUint16(0x28, 0x0009, true);
+        file[0x2a] = 0x10;
+        file[0x2b] = 0x00;
+        view.setUint32(0x2c, kind === "ym2612" ? YM2612_CLOCK : 0, true);
+        view.setUint32(0x30, kind === "ym2151" ? YM2151_CLOCK : 0, true);
+        view.setUint32(0x34, 0xcc, true);
+        for (let i = 0; i < data.length; i += 1) {
+            file[0x100 + i] = data[i] & 0xff;
+        }
+        for (let i = 0; i < gd3Bytes.length; i += 1) {
+            file[0x100 + data.length + i] = gd3Bytes[i] & 0xff;
+        }
+        return file;
+    }
+
+    // Render a studio song offline through the same core models used by the
+    // live pool, and return 16-bit stereo PCM WAV bytes.
+    function renderSongWav(options = {}) {
+        const systemId = options.systemId;
+        const spec = CHIP_SPECS[systemId];
+        if (!spec) {
+            throw new Error(`No chip model is available for "${systemId}".`);
+        }
+        const notes = Array.isArray(options.notes) ? options.notes : [];
+        const outRate = 44100;
+        let maxEnd = 0;
+        const pending = [];
+        const addNoteEvents = (note, dacPcm) => {
+            const at = Math.max(0, Number(note.at) || 0);
+            const duration = Math.max(0.03, Number(note.duration) || 0.22);
+            const entry = { note, kind: note.kind || "lead", dacPcm: dacPcm || null, slot: -1, chip: -1 };
+            pending.push({ type: "on", at, entry });
+            pending.push({ type: "off", at: at + duration, entry });
+            if (note.kind === "kick") {
+                pending.push({ type: "pitch", at: at + duration * 0.16, entry, freq: (Number(note.freq) || 57) * 1.08 });
+                pending.push({ type: "pitch", at: at + duration * 0.38, entry, freq: (Number(note.freq) || 57) * 0.82 });
+            }
+            maxEnd = Math.max(maxEnd, at + duration);
+        };
+        for (const note of notes) {
+            if (!note) continue;
+            if (note.channel === "dac" && !note.dacPcm) continue;
+            const timerFx = note.timerFx && note.timerFx !== "none" ? String(note.timerFx) : null;
+            const drumDac =
+                spec.dacDrums &&
+                spec.dacDrums.includes(note.kind) &&
+                timerFx !== "csm-snare";
+            addNoteEvents(note, note.dacPcm || null);
+            void drumDac;
+        }
+        pending.sort((a, b) => {
+            if (a.at !== b.at) return a.at - b.at;
+            const order = { off: 0, pitch: 1, on: 2 };
+            return (order[a.type] || 1) - (order[b.type] || 1);
+        });
+        const seconds = Math.max(
+            Number(options.seconds) || 0,
+            maxEnd + 0.2,
+            0.15,
+        );
+        const frames = Math.ceil(seconds * outRate);
+        const mix = new Float32Array(frames * 2);
+        const cores = Array.from({ length: spec.chipCount }, () => spec.create());
+        const voices = Array.from({ length: spec.chipCount }, () =>
+            new Array(spec.slots).fill(null),
+        );
+        const candidates = (entry) => {
+            const note = entry.note;
+            const channel = note.channel || (NOISE_KINDS.includes(note.kind) ? "noise" : note.kind === "kick" ? "kick" : "pulse");
+            if (entry.dacPcm) return spec.dacSlots || [];
+            if (spec.dacDrums && spec.dacDrums.includes(note.kind)) return spec.dacSlots || [];
+            if (note.timerFx === "csm-snare" && systemId === "genesis_ym2612") return [2];
+            if (channel === "noise") return spec.noiseSlots;
+            if (channel === "kick" && spec.kickSlots) return spec.kickSlots;
+            return spec.toneSlots;
+        };
+        const allocate = (entry, at) => {
+            const slots = candidates(entry);
+            let oldest = null;
+            for (let chip = 0; chip < cores.length; chip += 1) {
+                for (const slot of slots) {
+                    const voice = voices[chip][slot];
+                    if (!voice || voice.endAt <= at) return { chip, slot };
+                    if (!oldest || voice.endAt < oldest.voice.endAt) {
+                        oldest = { chip, slot, voice };
+                    }
+                }
+            }
+            return oldest ? { chip: oldest.chip, slot: oldest.slot } : { chip: 0, slot: 0 };
+        };
+        const handleEvent = (item) => {
+            const entry = item.entry;
+            const note = entry.note;
+            if (item.type === "on") {
+                const target = allocate(entry, item.at);
+                entry.chip = target.chip;
+                entry.slot = target.slot;
+                const core = cores[target.chip];
+                const volume = clamp(Number(note.volume ?? 0.7), 0, 1);
+                const onAt = Math.max(0, Number(note.at) || 0);
+                const duration = Math.max(0.03, Number(note.duration) || 0.22);
+                const timerFx =
+                    note.timerFx && note.timerFx !== "none" ? String(note.timerFx) : null;
+                let pcm = null;
+                if (entry.dacPcm && note.dacPcm && note.dacPcm.data) {
+                    const cfg = note.dac && typeof note.dac === "object" ? note.dac : {};
+                    const prepared = fmPrepareDacSample(
+                        { data: note.dacPcm.data, rate: note.dacPcm.rate || 22050 },
+                        {
+                            trimStart: cfg.trimStart,
+                            trimEnd: cfg.trimEnd,
+                            normalize: cfg.normalize,
+                            gain: cfg.gain,
+                            loop: cfg.loop,
+                            loopStart: cfg.loopStart,
+                            loopEnd: cfg.loopEnd,
+                            pitch: cfg.pitchTrack
+                                ? clamp(Number(note.dacPitch) || 1, 0.25, 4)
+                                : 1,
+                        },
+                    );
+                    pcm = prepared;
+                } else if (
+                    spec.dacDrums &&
+                    spec.dacDrums.includes(note.kind) &&
+                    timerFx !== "csm-snare"
+                ) {
+                    const drum = fmDrumSample(note.kind);
+                    pcm = {
+                        data: drum.data,
+                        rate: drum.rate,
+                        loop: false,
+                        loopStart: 0,
+                        loopEnd: drum.data.length,
+                    };
+                }
+                if (pcm && spec.dacSlots && typeof core.playDacSample === "function") {
+                    const playsAt = core instanceof Ym2612Core;
+                    const slot = playsAt ? target.slot : target.slot;
+                    if (playsAt) {
+                        core.playDacSample(
+                            slot,
+                            pcm.data,
+                            pcm.rate,
+                            clamp(volume * 1.1, 0, 1.5),
+                            {
+                                loop: Boolean(pcm.loop),
+                                loopStart: pcm.loopStart || 0,
+                                loopEnd: pcm.loopEnd || 0,
+                            },
+                        );
+                    }
+                } else {
+                    const channel = note.channel || "pulse";
+                    const info = {
+                        kind: note.kind || "lead",
+                        category: note.category || channel,
+                        freq: clamp(Number(note.freq) || 440, 16, 16000),
+                        baseFreq: clamp(Number(note.freq) || 440, 16, 16000),
+                        volume,
+                        pan: clamp(Number(note.pan) || 0, -1, 1),
+                        pitch: 1,
+                        patch: note.patch || null,
+                        modulation:
+                            note.modulation === undefined
+                                ? 1
+                                : clamp(Number(note.modulation) || 0, 0, 1),
+                        timerFx,
+                    };
+                    core.program(target.slot, info);
+                    if (timerFx && typeof core.setTimerEffect === "function") {
+                        core.setTimerEffect(target.slot, timerFx, info);
+                    }
+                    if (typeof core.setModulation === "function") {
+                        core.setModulation(target.slot, info.modulation);
+                    }
+                }
+                voices[target.chip][target.slot] = {
+                    entry,
+                    endAt: onAt + duration,
+                };
+                return;
+            }
+            if (entry.chip < 0) return;
+            const current = voices[entry.chip][entry.slot];
+            if (!current || current.entry !== entry) return;
+            const core = cores[entry.chip];
+            if (item.type === "off") {
+                const hadPcm = Boolean(entry.dacPcm ||
+                    (spec.dacDrums && spec.dacDrums.includes(note.kind) &&
+                        note.timerFx !== "csm-snare"));
+                if (hadPcm && typeof core.stopDacSample === "function") {
+                    core.stopDacSample(entry.slot);
+                } else {
+                    core.noteOff(entry.slot);
+                }
+                if (note.timerFx && note.timerFx !== "none" && typeof core.setTimerEffect === "function") {
+                    core.setTimerEffect(entry.slot, "none");
+                }
+                voices[entry.chip][entry.slot] = null;
+            } else if (item.type === "pitch") {
+                core.setPitch(entry.slot, item.freq);
+            }
+        };
+        let cursor = 0;
+        let index = 0;
+        while (cursor < frames) {
+            while (
+                index < pending.length &&
+                Math.round(pending[index].at * outRate) <= cursor
+            ) {
+                handleEvent(pending[index]);
+                index += 1;
+            }
+            const nextFrame =
+                index < pending.length
+                    ? Math.min(frames, Math.max(cursor + 1, Math.round(pending[index].at * outRate)))
+                    : frames;
+            const count = Math.max(1, nextFrame - cursor);
+            for (const core of cores) {
+                const pcm = core.render(count);
+                for (let i = 0; i < pcm.length && i < count * 2; i += 1) {
+                    mix[cursor * 2 + i] += pcm[i];
+                }
+            }
+            cursor += count;
+        }
+        // Master level and clamp.
+        for (let i = 0; i < mix.length; i += 1) {
+            mix[i] = clamp(mix[i] * 0.85, -1, 1);
+        }
+        const targetRate = clamp(Number(options.sampleRate) || outRate, 8000, 96000);
+        const finalMix =
+            targetRate === outRate
+                ? mix
+                : resampleStereo(mix, Math.max(1, Math.round((frames * targetRate) / outRate)));
+        const totalFrames = finalMix.length / 2;
+        const dataBytes = totalFrames * 4;
+        const wav = new Uint8Array(44 + dataBytes);
+        const dv = new DataView(wav.buffer);
+        const writeStr = (off, text) => {
+            for (let i = 0; i < text.length; i += 1) wav[off + i] = text.charCodeAt(i);
+        };
+        writeStr(0, "RIFF");
+        dv.setUint32(4, 36 + dataBytes, true);
+        writeStr(8, "WAVE");
+        writeStr(12, "fmt ");
+        dv.setUint32(16, 16, true);
+        dv.setUint16(20, 1, true);
+        dv.setUint16(22, 2, true);
+        dv.setUint32(24, targetRate, true);
+        dv.setUint32(28, targetRate * 4, true);
+        dv.setUint16(32, 4, true);
+        dv.setUint16(34, 16, true);
+        writeStr(36, "data");
+        dv.setUint32(40, dataBytes, true);
+        for (let i = 0; i < totalFrames * 2; i += 1) {
+            const v = clamp(finalMix[i], -1, 1);
+            const s = v < 0 ? Math.round(v * 32768) : Math.round(v * 32767);
+            dv.setInt16(44 + i * 2, s, true);
+        }
+        return wav;
     }
 
     class RetroPool {
@@ -3236,18 +5364,75 @@
                 baseTone *
                 pitch *
                 (channel === "kick" ? 1.9 : 1);
+            let dacPcm = null;
+            if (this.spec.dacSlots) {
+                if (event.sampleBuffer && event.sampleBuffer.getChannelData) {
+                    const dacCfg = params.dac || {};
+                    const prepared = fmPrepareDacSample(event.sampleBuffer, {
+                        trimStart: dacCfg.trimStart,
+                        trimEnd: dacCfg.trimEnd,
+                        normalize: dacCfg.normalize,
+                        gain: dacCfg.gain,
+                        loop: dacCfg.loop,
+                        loopStart: dacCfg.loopStart,
+                        loopEnd: dacCfg.loopEnd,
+                        pitch: dacCfg.pitchTrack
+                            ? clamp(pitch, 0.25, 4)
+                            : 1,
+                    });
+                    dacPcm = {
+                        data: prepared.data,
+                        rate: prepared.rate,
+                        loop: prepared.loop,
+                        loopStart: prepared.loopStart,
+                        loopEnd: prepared.loopEnd,
+                    };
+                } else if (
+                    this.spec.dacDrums &&
+                    this.spec.dacDrums.includes(kind)
+                ) {
+                    dacPcm = fmDrumSample(kind);
+                }
+            }
+            let finalDuration = duration;
+            if (
+                dacPcm &&
+                !(requested > 0) &&
+                event.sampleBuffer &&
+                dacPcm.data.length
+            ) {
+                const sampleSeconds = dacPcm.data.length / dacPcm.rate;
+                finalDuration = Math.max(
+                    duration,
+                    dacPcm.loop
+                        ? 0.8
+                        : Math.min(2.5, sampleSeconds),
+                );
+            }
+            const timerFx =
+                event.fx && event.fx.timerFx && event.fx.timerFx !== "none"
+                    ? String(event.fx.timerFx)
+                    : null;
+            if (
+                timerFx === "csm-snare" &&
+                this.systemId === "genesis_ym2612"
+            ) {
+                dacPcm = null;
+            }
             const note = {
                 event,
                 recipe,
                 kind,
-                channel,
+                channel: dacPcm ? "dac" : channel,
                 at: start,
-                endAt: start + duration,
-                duration,
+                endAt: start + finalDuration,
+                duration: finalDuration,
                 baseFreq: baseTone * pitch,
                 volume,
                 chip: -1,
                 slot: -1,
+                dacPcm,
+                timerFx,
                 info: {
                     kind,
                     category: channel,
@@ -3256,23 +5441,44 @@
                     volume,
                     pan: clamp(Number(event.pan) || 0, -1, 1),
                     pitch,
+                    patch: params.patch || null,
+                    modulation:
+                        params.modulation === undefined
+                            ? 1
+                            : clamp(Number(params.modulation) || 0, 0, 1),
+                    timerFx,
                 },
             };
             this.events.push(
                 { type: "note-on", at: start, note },
-                { type: "note-off", at: start + duration, note },
+                { type: "note-off", at: start + finalDuration, note },
             );
-            if (channel === "kick") {
+            if (channel === "kick" && dacPcm) {
                 this.events.push(
                     {
                         type: "pitch",
-                        at: start + duration * 0.16,
+                        at: start + finalDuration * 0.16,
+                        note,
+                        freq: 57 * 1.08,
+                    },
+                    {
+                        type: "pitch",
+                        at: start + finalDuration * 0.38,
+                        note,
+                        freq: 57 * 0.82,
+                    },
+                );
+            } else if (channel === "kick") {
+                this.events.push(
+                    {
+                        type: "pitch",
+                        at: start + finalDuration * 0.16,
                         note,
                         freq: note.baseFreq * 1.08,
                     },
                     {
                         type: "pitch",
-                        at: start + duration * 0.38,
+                        at: start + finalDuration * 0.38,
                         note,
                         freq: note.baseFreq * 0.82,
                     },
@@ -3350,6 +5556,15 @@
         }
 
         candidateSlots(note) {
+            if (note.dacPcm && this.spec.dacSlots) {
+                return this.spec.dacSlots;
+            }
+            if (
+                note.timerFx === "csm-snare" &&
+                this.systemId === "genesis_ym2612"
+            ) {
+                return [2];
+            }
             if (note.channel === "noise") return this.spec.noiseSlots;
             if (note.channel === "kick" && this.spec.kickSlots) {
                 return this.spec.kickSlots;
@@ -3383,7 +5598,31 @@
                 const target = this.allocateChannel(note);
                 note.chip = target.chip;
                 note.slot = target.slot;
-                this.cores[target.chip].program(target.slot, note.info);
+                const core = this.cores[target.chip];
+                if (note.dacPcm && typeof core.playDacSample === "function") {
+                    core.playDacSample(
+                        target.slot,
+                        note.dacPcm.data,
+                        note.dacPcm.rate,
+                        clamp(note.volume * 1.1, 0, 1.5),
+                        {
+                            loop: Boolean(note.dacPcm.loop),
+                            loopStart: note.dacPcm.loopStart || 0,
+                            loopEnd: note.dacPcm.loopEnd || 0,
+                        },
+                    );
+                } else {
+                    core.program(target.slot, note.info);
+                }
+                if (
+                    note.timerFx &&
+                    typeof core.setTimerEffect === "function"
+                ) {
+                    core.setTimerEffect(target.slot, note.timerFx, note.info);
+                }
+                if (typeof core.setModulation === "function") {
+                    core.setModulation(target.slot, note.info.modulation);
+                }
                 this.voices[target.chip][target.slot] = note;
                 this.onVoice(note.event.trackId);
                 return;
@@ -3392,7 +5631,18 @@
             const current = this.voices[note.chip][note.slot];
             if (entry.type === "note-off") {
                 if (current !== note) return;
-                this.cores[note.chip].noteOff(note.slot);
+                const core = this.cores[note.chip];
+                if (note.dacPcm && typeof core.stopDacSample === "function") {
+                    core.stopDacSample(note.slot);
+                } else {
+                    core.noteOff(note.slot);
+                }
+                if (
+                    note.timerFx &&
+                    typeof core.setTimerEffect === "function"
+                ) {
+                    core.setTimerEffect(note.slot, "none");
+                }
                 this.voices[note.chip][note.slot] = null;
                 return;
             }
@@ -3429,8 +5679,18 @@
         Sid6581,
         Ym2612Core,
         Ym2151Core,
+        FmEngine,
         RetroPool,
         supports: (systemId) => Boolean(CHIP_SPECS[systemId]),
         channelKindFor,
+        recipeFor,
+        FM_PRESETS,
+        normalizeFmPatch: fmNormalizePatch,
+        FMInstrument,
+        fmPatchRegisters,
+        fmDrumSample,
+        fmPrepareDacSample,
+        exportVgm,
+        renderSongWav,
     };
 });

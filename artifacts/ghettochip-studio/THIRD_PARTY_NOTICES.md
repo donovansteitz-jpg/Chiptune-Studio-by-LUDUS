@@ -43,8 +43,16 @@ SID 6581, YM2612-style, and YM2151-style audio models written for this project.
 They do not copy third-party emulator code, ROM data, or commercial sound
 samples. Register and clock behavior follows public hardware documentation;
 the FM chips use an original four-operator engine with the standard algorithm
-layouts, per-operator envelopes, LFO registers and timers. See
-`RETRO_CHIPS.md` for the emulation scope.
+layouts, lookup-table sine and envelope math, per-operator envelopes, LFO
+registers, timers, DAC output and ladder offset. The FM Lab, signature presets,
+procedural YM2612 drum samples, `.fmjson`/`.tfi` instrument files, live Web
+MIDI and MIDI learn, sample workstation, automation lanes, offline WAV renderer,
+VGM writer and MIDI export module (`public/midi-export.js`) are original code
+written for this project; the TFI, VGM and Standard MIDI File layouts follow
+their public format specifications, and the DAC drum samples are generated
+mathematically at run time. The golden fingerprint file in `tests/` stores
+numbers from this project's own renderer, not recordings or third-party data. See `RETRO_CHIPS.md` for the emulation
+scope.
 
 The workstation does not bundle game ROMs, BRR dumps, soundtrack data, or
 commercial game samples.

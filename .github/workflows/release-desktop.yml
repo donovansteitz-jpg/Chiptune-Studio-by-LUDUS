@@ -99,6 +99,13 @@ jobs:
 
             - New in 1.2.0: original YM2612 and YM2151 FM engine with LFO, timers and full operator envelopes.
             - New in 1.2.0: all ten chip systems are included, with new NES 2A03, SN76489, AY-3-8910, POKEY, HuC6280 and SID 6581 cores.
+            - New in 1.2.0: VGM export now includes YM2612 DAC/PCM data blocks, loop points and GD3 title/author tags.
+            - New in 1.2.0: offline WAV export renders the whole song, and MIDI export writes chip expression (mod wheel, sustain, pitch bend).
+            - New in 1.2.0: FM Lab has operator solo/mute, live waveform, draggable envelopes, typed values, undo/redo, loudness-matched A/B, a clickable algorithm diagram, randomizer/morph, a personal patch bank and share links.
+            - New in 1.2.0: live Web MIDI input with MIDI learn and take recording.
+            - New in 1.2.0: Sample Lab for YM2612 DAC samples with pitch tracking, loop points, trim, normalize, waveform view and drag-and-drop loading.
+            - New in 1.2.0: FM automation lanes for feedback, algorithm, LFO depth, OP1 level and timer FX per step.
+            - New in 1.2.0: 16 chip-tagged presets, drag-and-drop `.fmjson` import with preview, and golden accuracy checks.
             - Runs fully offline. No account or sign-in is needed to make music.
             - **Windows:** run the `.exe` installer. If SmartScreen warns, choose "More info" then "Run anyway".
             - **macOS:** open the `.dmg` and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.

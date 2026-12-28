@@ -1,0 +1,61 @@
+name: FM engine tests
+
+on:
+  push:
+    paths:
+      - "artifacts/ghettochip-studio/public/retro-chips.js"
+      - "artifacts/ghettochip-studio/public/midi-import.js"
+      - "artifacts/ghettochip-studio/public/midi-export.js"
+      - "artifacts/ghettochip-studio/public/studio/index.html"
+      - "artifacts/ghettochip-studio/tests/**"
+      - ".github/workflows/test-fm-engine.yml"
+  pull_request:
+    paths:
+      - "artifacts/ghettochip-studio/public/retro-chips.js"
+      - "artifacts/ghettochip-studio/public/midi-import.js"
+      - "artifacts/ghettochip-studio/public/midi-export.js"
+      - "artifacts/ghettochip-studio/public/studio/index.html"
+      - "artifacts/ghettochip-studio/tests/**"
+      - ".github/workflows/test-fm-engine.yml"
+  workflow_dispatch:
+
+jobs:
+  fm-engine:
+    name: FM engine checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run FM engine tests
+        run: node artifacts/ghettochip-studio/tests/fm-engine.test.cjs
+
+      - name: Run MIDI export tests
+        run: node artifacts/ghettochip-studio/tests/midi-export.test.cjs
+
+  studio-browser:
+    name: Studio browser checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw"
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock playwright@1.49.1
+
+      - name: Install Chromium
+        run: |
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Run real-browser studio checks
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node artifacts/ghettochip-studio/tests/studio-browser.test.cjs

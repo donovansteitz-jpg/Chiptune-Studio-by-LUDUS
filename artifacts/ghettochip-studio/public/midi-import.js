@@ -133,6 +133,9 @@
             const programs = Array(16).fill(0);
             const activeNotes = new Map();
             const notesByVoice = new Map();
+            const pedalDown = new Set();
+            const ccEvents = [];
+            const bendEvents = [];
             let tick = 0;
             let runningStatus = 0;
             let trackName = `MIDI Track ${sourceIndex + 1}`;
@@ -198,8 +201,48 @@
                         channel,
                         program: programs[channel],
                     });
+                } else if (command === 0xb0) {
+                    if (data1 === 1) {
+                        ccEvents.push({ tick, channel, value: data2 });
+                    } else if (data1 === 64) {
+                        if (data2 >= 64) {
+                            pedalDown.add(channel);
+                        } else {
+                            pedalDown.delete(channel);
+                            for (const [key, active] of [
+                                ...activeNotes.entries(),
+                            ]) {
+                                if (
+                                    active.channel === channel &&
+                                    active.sustained
+                                ) {
+                                    activeNotes.delete(key);
+                                    active.duration = Math.max(
+                                        1,
+                                        tick - active.tick,
+                                    );
+                                    const voiceKey = `${channel}:${active.program}`;
+                                    if (!notesByVoice.has(voiceKey))
+                                        notesByVoice.set(voiceKey, []);
+                                    notesByVoice.get(voiceKey).push(active);
+                                }
+                            }
+                        }
+                    }
+                } else if (command === 0xe0) {
+                    bendEvents.push({
+                        tick,
+                        channel,
+                        value: (data2 << 7) | data1,
+                    });
                 } else if (command === 0x80 || (command === 0x90 && data2 === 0)) {
-                    finishNote(channel, data1, tick);
+                    const key = `${channel}:${data1}`;
+                    const active = activeNotes.get(key);
+                    if (active && pedalDown.has(channel)) {
+                        active.sustained = true;
+                    } else {
+                        finishNote(channel, data1, tick);
+                    }
                 }
             }
             for (const active of activeNotes.values()) {
@@ -211,6 +254,24 @@
             for (const notes of notesByVoice.values()) {
                 const first = notes[0];
                 const mapping = programFamily(first.program, first.channel);
+                const trackCc = ccEvents.filter(
+                    (event) => event.channel === first.channel,
+                );
+                const trackBend = bendEvents.filter(
+                    (event) => event.channel === first.channel,
+                );
+                notes.forEach((note) => {
+                    const mod = trackCc
+                        .filter((event) => event.tick <= note.tick)
+                        .at(-1);
+                    const bend = trackBend
+                        .filter((event) => event.tick <= note.tick)
+                        .at(-1);
+                    note.modulation = mod ? mod.value / 127 : 1;
+                    note.bendCents = bend
+                        ? ((bend.value - 8192) / 8192) * 200
+                        : 0;
+                });
                 logicalTracks.push({
                     name:
                         notesByVoice.size > 1
@@ -221,6 +282,10 @@
                     soundId: mapping.soundId,
                     family: mapping.family,
                     notes,
+                    expression: {
+                        modulation: trackCc,
+                        pitchBend: trackBend,
+                    },
                 });
             }
             pos = end;

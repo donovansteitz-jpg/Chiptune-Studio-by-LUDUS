@@ -7,7 +7,11 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
     "db:push": "pnpm --filter @workspace/db run push",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "test:fm": "node artifacts/ghettochip-studio/tests/fm-engine.test.cjs && node artifacts/ghettochip-studio/tests/midi-export.test.cjs",
+    "test:midi": "node artifacts/ghettochip-studio/tests/midi-export.test.cjs",
+    "test:browser": "node artifacts/ghettochip-studio/tests/studio-browser.test.cjs",
+    "profile:fm": "node artifacts/ghettochip-studio/tests/profile-fm.cjs"
   },
   "private": true,
   "packageManager": "pnpm@10.15.1",

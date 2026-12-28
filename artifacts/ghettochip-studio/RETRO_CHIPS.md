@@ -40,29 +40,34 @@ AudioWorklet queue, then resampled to the browser audio rate.
   ADSR envelopes; switchable low-pass/band-pass/high-pass resonant state
   variable filter with per-voice routing; 4-bit master volume via `$D418`.
 - **YM2612 + PSG:** six 4-operator FM channels with the eight YM2612 algorithm
-  layouts, operator multipliers, first-order detune, and operator-1
-  self-feedback; per-operator four-stage envelopes (attack, first decay,
-  second decay/sustain, release) with total level, sustain level, key scaling
-  and 10-bit (0.09375 dB) attenuation through `$30-$8F`; 7-bit triangle LFO
-  with eight rates, per-channel AM/PM sensitivity and per-operator AM enable
-  (`$22`, `$B4-$B6`, `$60`); Timer A (10-bit, 18.77 us steps) and Timer B
-  (8-bit, 300.34 us steps) with load, enable and flag-reset control, status
-  flags, optional IRQ callback, and CSM key-on for channel 3 (`$24-$27`);
-  channel-3 per-operator frequency mode (`$A8-$AE`, `$27`); register writes
-  through four ports (part I/II address and shared data) plus key-on/off
-  (`$28`); paired SN76489 PSG with three tone channels and noise; 9-bit
-  output quantisation. Runs three cores (30 channels).
+  layouts, operator multipliers, a fixed-table key-code detune table, DT2
+  coarse detune and operator-1 self-feedback; per-operator four-stage
+  envelopes (attack, first decay, second decay/sustain, release) using lookup
+  tables, with total level, sustain level, key scaling, SSG-EG envelope shapes
+  (`$90`) and 10-bit (0.09375 dB) attenuation through `$30-$8F`; 7-bit LFO
+  with eight rates, the stepped 32-step PM tables, triangle AM, per-channel
+  AM/PM sensitivity and per-operator AM enable (`$22`, `$B4-$B6`, `$40`/`$60`);
+  Timer A (10-bit, 18.77 us steps) and Timer B (8-bit, 300.34 us steps) with
+  load, enable and flag-reset control, status flags, optional IRQ callback,
+  and CSM key-on for channel 3 (`$24-$27`); channel-3 per-operator frequency
+  mode (`$A8-$AE`, `$27`); channel 6 as an 8-bit PCM/DAC output (`$2A`, `$2B`)
+  with sample playback and the 9-bit DAC ladder offset; register writes
+  through part I/II address and data ports plus key-on/off (`$28`); paired
+  SN76489 PSG with three tone channels and noise; 9-bit output quantisation
+  and one-sample operator pipeline delays tuned to the algorithm links. Runs
+  three cores (30 channels).
 - **YM2151:** eight 4-operator FM channels per core with the same eight
   algorithm layouts, feedback, L/R output enables, and the KC/KF note pitch
   system; per-operator four-stage envelopes with D1R, D2R, D1L sustain level,
-  RR, key scaling and 10-bit attenuation (`$80-$FF`); DT1 fine detune, DT2
-  coarse detune and total level; global LFO with 8-bit LFRQ rate, 7-bit
+  RR, key scaling and 10-bit attenuation (`$80-$FF`), all using fixed lookup
+  tables for sine and envelope math; a key-code detune table, DT1 fine detune,
+  DT2 coarse detune and total level; global LFO with 8-bit LFRQ rate, 7-bit
   PMD/AMD depth, sawtooth, square, triangle and noise waveforms, and
   per-channel PMS/AMS (`$18-$1B`, `$38`, `$A0`); Timer A (10-bit, 64-clock
   steps) and Timer B (8-bit, 1024-clock steps) with load, IRQ enable and flag
   reset bits, status flags, optional IRQ callback and CSM key-on of all
-  channels (`$10-$14`); 10-bit output quantisation. Runs two cores (16
-  channels).
+  channels (`$10-$14`); one-sample operator pipeline delays; 10-bit output
+  quantisation. Runs two cores (16 channels).
 
 ## Pool and studio routing
 
@@ -72,11 +77,19 @@ Tracks map by patch kind:
   generator. On YM2612 they use the paired SN76489 noise channel; on YM2151
   they use inharmonic FM percussion patches.
 - Kicks use a tonal channel with a short pitch sweep and fast decay. On YM2612
-  they use an FM channel.
+  the DAC (channel 6) plays a procedural kick, snare, or tom sample for those
+  drum kinds when the channel is free, and custom user samples also play
+  through the YM2612 DAC on Genesis instead of falling back to the browser
+  buffer.
 - Bass, pad, strings, organ, and ensemble patches prefer low/triangle/wave
   voices where the chip has them.
 - All other patches use tone, wave, pulse, saw, or FM channels with a waveform
   and envelope chosen by patch kind.
+- Per-track FM timer effects are available in the channel FX panel:
+  `csm-snare` (YM2612 channel 3 CSM retrigger), `timer-arpeggio`,
+  `stepped-vibrato`, and `sample-hold`. MIDI file mod wheel (CC1) scales the
+  hardware LFO depth, sustain (CC64) extends note hold, and pitch bend shifts
+  note pitch in cents on the FM cores.
 
 When all channels of a kind are busy, the slot with the earliest note-off is
 stolen. The SID and FM cores use their own envelope generators; the PSG-family
@@ -93,18 +106,84 @@ timer status with `read`/`readStatus`. An optional callback can be attached
 with `setIRQHandler(handler)`; it receives the two timer flag bits when an
 enabled timer overflows.
 
-Custom user samples are not loaded into these chips. They keep their normal
-browser audio-buffer playback path, matching the Game Boy and NES options. If
-a chip module is missing or cannot start, playback falls back to the
-procedural patch bank and the status LED reports `<CHIP> · FALLBACK` (for
-example `SN76489 · FALLBACK` or `YM2612 · FALLBACK`). Reset clears the cores,
-events, and pending worklet queue, and reports `<CHIP> · RESET`.
+Custom user samples use the normal browser audio-buffer playback path on most
+systems, matching the Game Boy and NES options; on Genesis YM2612 they are
+prepared (`fmPrepareDacSample`: trim, normalize, gain, loop points) and routed
+through the DAC channel, with pitch tracking that scales the playback rate. If a chip module is missing or cannot start,
+playback falls back to the procedural patch bank and the status LED reports
+`<CHIP> · FALLBACK` (for example `SN76489 · FALLBACK` or `YM2612 · FALLBACK`).
+Reset clears the cores, events, and pending worklet queue, and reports
+`<CHIP> · RESET`.
 
+The studio toolbar opens **FM LAB**, an instrument editor with per-operator
+multiplier, detune, level, A/D/S/D2/R envelope, key scaling and SSG-EG
+controls, plus algorithm, feedback, LFO and timer FX controls. Every operator
+has solo and mute, a live waveform view, draggable envelope handles and typed
+numeric entry (for example `250 ms`). A clickable algorithm diagram shows the
+eight FM routings. Edits keep an undo/redo history, A/B compare matches the
+loudness of both chips, and RANDOM / MORPH 50% help sound design. Users can
+save patches to a personal bank, share a patch as a code or `?fmpatch=` link,
+and drag in `.fmjson` or `.tfi` files for an instant preview. `FM_PRESETS`
+ships sixteen original preset patches grouped into chip-tagged packs, and
+single instruments still export as `.fmjson` or YM2612 `.tfi` files.
+
+**Live Web MIDI** connects a keyboard or controller to FM Lab. Note input
+auditions the current patch with mod wheel (CC1), sustain (CC64) and pitch bend
+expression. RECORD TAKE writes played notes into the current pattern as MIDI
+events with their expression. MIDI learn arms any operator or global control
+and binds the next incoming CC; bindings are kept in `localStorage`.
+
+**Sample Lab** turns the YM2612 DAC into a small sample workstation. Load a
+WAV, MP3, OGG, FLAC and other audio file through the file picker or by dropping
+it on the window, then set pitch tracking (playback rate follows the note),
+trim, loop points, normalize, gain and audible audition. The waveform view
+shows trim and loop regions. Genesis playback and VGM export use the prepared
+sample through the DAC.
+
+**FM automation lanes** change feedback, algorithm, LFO depth, OP1 level and
+timer FX per step. Open the lanes from a track's `AUTO` button or the channel
+FX panel. Click a step to cycle its value and right-click to clear it. The
+automation applies to live playback, step previews, project saves and VGM
+export.
+
+The Settings panel exports the arrangement in three formats:
+
+- **VGM 1.71** for Genesis YM2612 + SN76489 or Arcade YM2151. Genesis VGM files
+  include FM and PSG register writes plus a 44.1 kHz 8-bit mono DAC/PCM data
+  block for drums and custom samples. The header can carry a loop point
+  (inclusive block numbers, single-block loops allowed) and GD3 tags for title,
+  author, system and date.
+- **WAV**: offline 16-bit stereo 44.1 kHz render of the whole song, faster than
+  real time. `RetroChips.renderSongWav` renders the seven retro chip systems;
+  SNES S-DSP, NES 2A03 and Game Boy DMG use a lightweight offline fallback
+  voice mix because their playback uses separate browser cores.
+- **MIDI** via `public/midi-export.js`: SMF format 1 with separate tracks,
+  tempo map, program changes, pan/volume, per-note mod wheel (CC1), sustain
+  (CC64) and pitch bend, with drums on channel 9.
+
+FM Lab and Sample Lab use focus-visible styles, readable `aria-label`s and
+responsive layouts down to phone widths.
 The SYSTEM selector also includes the SNES S-DSP (`SPC700_BUILD.md`), Game Boy
 DMG (`GB_APU.md`), and NES 2A03 (`NES_APU.md`) options. The catalog exposes the
 same ten systems. System links from the storefront use `/studio/?system=<id>`;
 the studio maps catalog aliases such as `gameboy_lr35902` to its internal
 `gb_dmg` id.
+
+## Accuracy evidence and performance
+
+`tests/fm-engine.test.cjs` covers register-level behavior, envelope timings,
+LFO depth/rate ordering, timer and CSM paths, VGM output, WAV output and share
+codes. It also compares four rendered FM fingerprints against
+`tests/golden-fm.json` with a 3% tolerance so future changes cannot drift
+silently. `tests/midi-export.test.cjs` checks the MIDI writer, and
+`tests/studio-browser.test.cjs` runs the studio in real Chromium (native form
+controls, FM Lab, Sample Lab, automation, VGM/WAV/MIDI downloads, keyboard
+focus and a 390 px mobile viewport). `tests/profile-fm.cjs` prints CPU timings
+for the FM cores and offline renderer; on the development container a
+six-voice YM2612 second renders in about 110 ms (roughly 9× real time), the
+DAC loop in about 15 ms, an eight-voice YM2151 second in about 100 ms, and a
+two-second WAV render in about 80 ms. Timings vary with host load; these are
+measurements of the offline renderer, not guarantees for every phone browser.
 
 ## Not modeled
 
@@ -115,15 +194,19 @@ complete chips. They do not model:
 - exact analog output stages, component tolerances, or speaker response;
 - SID combined-waveform quirks, sync/ring modulation, or 8580 filter
   differences;
-- YM2612 PCM/DAC playback on channel 6, SSG-EG envelope shapes, DAC ladder
-  distortion, the busy flag, or exact operator pipeline timing;
-- exact YM2612/YM2151 detune tables and LFO step curves (the models use the
-  documented clock ratios, rate rules, timer periods and sensitivity ranges,
-  with compact approximations for detune and LFO steps);
+- the YM2612 busy flag, exact hardware sample-interrupt timing, or analog
+  ladder curve beyond the 9-bit offset model (DAC samples stream at 44.1 kHz in
+  VGM export and at the output rate in live playback);
+- the complete per-register cycle timing of both FM chips (operator delays are
+  one sample along the algorithm links, not a full cycle schedule);
 - YM2151 noise-register output and the exact pseudo-random LFO noise sequence
   (the model uses its own deterministic 15-bit LFSR for that waveform);
 - FM timer interrupts are delivered through the optional callback and status
   flags only; the studio does not wire timer interrupts to a CPU;
+- multi-bank or multi-chip VGM files, or ROM sample banks: VGM export uses one
+  chip core, one DAC data block at a time and simple start/end loop points;
+- sample-accurate playback of SNES / NES / Game Boy WAV exports (those use a
+  lightweight fallback synth instead of the separate browser cores);
 - POKEY 16-bit joined channels, 9-bit baud-mode details, or two-tone mode;
 - HuC6280 direct D/A mode and exact shared waveform-RAM behavior;
 - expansion audio, ROM playback, or copyrighted sound data.
