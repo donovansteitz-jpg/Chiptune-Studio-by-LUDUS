@@ -65,8 +65,8 @@ jobs:
             artifacts/ghettochip-studio/desktop/release/*.blockmap
 
   build-macos:
-    name: Build macOS
-    runs-on: macos-15
+    name: Build macOS zips
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -78,15 +78,15 @@ jobs:
         working-directory: artifacts/ghettochip-studio/desktop
         run: npm install --no-audit --no-fund
 
-      - name: Build macOS installers
+      - name: Build macOS zips
         working-directory: artifacts/ghettochip-studio/desktop
         shell: bash
         run: |
-          # DMG creation can fail with a transient "hdiutil: couldn't eject - Resource busy"
-          # error on macOS runners. Retry the whole build with a clean output folder.
+          # electron-builder can package macOS zip files on Linux without
+          # signing. This avoids depending on scarce macOS runners.
           for attempt in 1 2 3; do
             rm -rf release
-            if npx electron-builder --mac --publish never; then
+            if npx electron-builder --mac zip --x64 --arm64 --publish never; then
               exit 0
             fi
             if [ "$attempt" -lt 3 ]; then
@@ -102,7 +102,6 @@ jobs:
           name: desktop-macOS
           if-no-files-found: error
           path: |
-            artifacts/ghettochip-studio/desktop/release/*.dmg
             artifacts/ghettochip-studio/desktop/release/*.zip
             artifacts/ghettochip-studio/desktop/release/*.blockmap
 
@@ -144,7 +143,7 @@ jobs:
             - New in 1.2.0: 16 chip-tagged presets, drag-and-drop `.fmjson` import with preview, and golden accuracy checks.
             - Runs fully offline. No account or sign-in is needed to make music.
             - **Windows:** run the `.exe` installer. If SmartScreen warns, choose "More info" then "Run anyway".
-            - **macOS:** open the `.dmg` and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.
+            - **macOS:** unzip the archive for your Mac (x64 for Intel, arm64 for Apple Silicon) and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.
             - **Linux:** run the `.AppImage` (mark it executable first) or install the `.deb`.
           files: dist/*
 
