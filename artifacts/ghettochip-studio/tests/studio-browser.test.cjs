@@ -850,8 +850,8 @@ async function run() {
         },
       };
     }, GOLDEN);
-    check('WAV export dispatches to chip cores for all ten systems',
-      Object.keys(systemsCheck.modes).length === 10 &&
+    check('WAV export dispatches to chip cores for all sixteen systems',
+      Object.keys(systemsCheck.modes).length === 16 &&
       Object.values(systemsCheck.modes).every((item) => item.mode === 'CHIP RENDER' && item.bytes > 1000));
     const snesDiffs = compareGoldenFingerprint(systemsCheck.snes, GOLDEN.systems.snes_sdsp);
     check('browser S-DSP WAV matches the golden fingerprint', snesDiffs.length === 0);

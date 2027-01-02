@@ -1,7 +1,7 @@
 # Chiptune Studio by LUDUS
 
-Chiptune Studio is a browser chiptune workstation and desktop app. It has ten
-chip systems, a step sequencer, an FM instrument editor, a sample lab, MIDI
+Chiptune Studio is a browser chiptune workstation and desktop app. It has
+sixteen chip systems, a step sequencer, an FM instrument editor, a sample lab, MIDI
 input and output support, and song export to VGM, WAV and MIDI. It needs no
 account and no sign-in.
 
@@ -38,7 +38,7 @@ is separate. See [replit.md](replit.md) for deploy notes.
 pnpm run test:fm          # FM engine checks
 pnpm run test:midi        # MIDI export checks
 pnpm run test:vgm         # independent VGM decoder checks
-pnpm run test:systems     # golden WAV checks for all ten systems + VGM parity
+pnpm run test:systems     # golden WAV checks for all sixteen systems + VGM parity
 pnpm run test:browser     # real browser smoke test (needs Playwright)
 pnpm run profile:fm       # CPU timings for the FM cores and offline renderer
 pnpm run typecheck
@@ -47,11 +47,12 @@ pnpm run typecheck
 The browser smoke test runs on Chromium by default. Set `PLAYWRIGHT_BROWSER` to
 `firefox` or `webkit` to test other engines. CI runs all three engines.
 
-## Features in 1.3.0
+## Features
 
-- Ten chip systems: SNES S-DSP, NES 2A03, Game Boy DMG, Genesis YM2612 + PSG,
-  Master System SN76489, PC Engine HuC6280, C64 SID 6581, Atari POKEY,
-  MSX / ZX AY-3-8910 and Arcade YM2151.
+- Sixteen chip systems: SNES S-DSP, NES 2A03, Game Boy DMG, Genesis YM2612 +
+  PSG, Master System SN76489, PC Engine HuC6280, C64 SID 6581, Atari POKEY,
+  MSX / ZX AY-3-8910, Arcade YM2151, Game Gear SN76489, Neo Geo Pocket Color
+  T6W28, WonderSwan ASWAN, Atari Lynx Mikey, Famicom VRC6 and Atari 2600 TIA.
 - FM Lab with operator solo and mute, live waveform, draggable envelopes,
   typed values, undo and redo, loudness-matched A/B, an algorithm diagram,
   randomizer and morph, a patch bank, share links, and `.fmjson` / `.tfi`
@@ -65,8 +66,8 @@ The browser smoke test runs on Chromium by default. Set `PLAYWRIGHT_BROWSER` to
   pitch, pan and timer effects per step, with a draggable curve view.
 - VGM 1.71 export with YM2612 DAC/PCM data blocks, loop points and GD3 tags,
   plus gzipped `.vgz` export.
-- Offline WAV export through the same chip cores used for playback on all ten
-  systems, per-track WAV stems in one aligned ZIP, and MIDI export with mod
+- Offline WAV export through the same chip cores used for playback on all
+  sixteen systems, per-track WAV stems in one aligned ZIP, and MIDI export with mod
   wheel, sustain and pitch bend.
 - Autosave to browser storage with a recovery banner after reload, portable
   patch bank export and import files, and an installable offline web app

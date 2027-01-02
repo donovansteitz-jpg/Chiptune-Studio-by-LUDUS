@@ -102,6 +102,48 @@ const systemSeeds: SystemSeed[] = [
     chipsets: ["YM2151"],
     description: "Original YM2151-style FM engine with eight four-operator channels, eight algorithms, feedback, and stereo panning.",
   },
+  {
+    id: "gamegear_sn76489",
+    name: "Sega Game Gear",
+    manufacturer: "Sega",
+    chipsets: ["SN76489"],
+    description: "Original SN76489 stereo model with three square tone channels, clocked LFSR noise, and per-channel panning.",
+  },
+  {
+    id: "ngpc_t6w28",
+    name: "Neo Geo Pocket Color",
+    manufacturer: "SNK",
+    chipsets: ["T6W28"],
+    description: "Original T6W28 model with three square tone channels, noise, and separate left/right attenuation for each voice.",
+  },
+  {
+    id: "wonderswan_wsc",
+    name: "Bandai WonderSwan / WonderSwan Color",
+    manufacturer: "Bandai",
+    chipsets: ["ASWAN"],
+    description: "Original ASWAN model with four 32-step four-bit wavetable channels, per-channel stereo volume, and LFSR noise.",
+  },
+  {
+    id: "lynx_mikey",
+    name: "Atari Lynx",
+    manufacturer: "Atari",
+    chipsets: ["Mikey"],
+    description: "Original Mikey model with four LFSR channels, selectable prescalers, rectangular and integrate output modes, and stereo panning.",
+  },
+  {
+    id: "famicom_vrc6",
+    name: "Famicom VRC6",
+    manufacturer: "Konami",
+    chipsets: ["VRC6"],
+    description: "Original VRC6 expansion audio model with two pulse channels, eight duty cycles, and a 14-step sawtooth channel.",
+  },
+  {
+    id: "atari_tia",
+    name: "Atari 2600",
+    manufacturer: "Atari",
+    chipsets: ["TIA"],
+    description: "Original TIA model with two channels of polynomial, noise, and divider waveforms at the 3.58 MHz audio clock.",
+  },
 ];
 
 interface PackSeed {

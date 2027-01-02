@@ -27,7 +27,7 @@ function HomePage() {
               </Link>
             </div>
             <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2">
-              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> 10 chip systems included, from S-DSP to SID</span>
+              <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> 16 chip systems included, from S-DSP to TIA</span>
               <span className="inline-flex items-center gap-2 text-xs font-medium text-[#62666a]"><CircleCheck size={15} className="text-[#4b795d]" /> Save locally in your browser</span>
             </div>
           </div>

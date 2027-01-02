@@ -85,9 +85,11 @@ pnpm --filter @workspace/api-spec run codegen      # regenerate clients from the
 
 - Storefront: landing page, catalog with search, KaiOS pocket edition, chip
   tuning explainer.
-- Workstation: ten chip backends (SNES S-DSP, NES 2A03, Game Boy DMG, Genesis
-  YM2612 + PSG, Master System SN76489, PC Engine HuC6280, C64 SID, Atari POKEY,
-  MSX / ZX AY-3-8910, Arcade YM2151), every system module and sound pack, FM Lab
+- Workstation: sixteen chip backends (SNES S-DSP, NES 2A03, Game Boy DMG,
+  Genesis YM2612 + PSG, Master System SN76489, PC Engine HuC6280, C64 SID,
+  Atari POKEY, MSX / ZX AY-3-8910, Arcade YM2151, Game Gear SN76489, Neo Geo
+  Pocket Color T6W28, WonderSwan ASWAN, Atari Lynx Mikey, Famicom VRC6,
+  Atari 2600 TIA), every system module and sound pack, FM Lab
   instrument editor with signature preset packs and single-instrument
   import/export, YM2612 DAC sample and drum playback, per-track FM timer/CSM
   effects, live Web MIDI input with MIDI learn and take recording, FM automation

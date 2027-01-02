@@ -17,6 +17,11 @@
     commodore_sid: { label: "0.985MHZ → MOS 6581 SID", rate: 24000, bits: 12, drive: 0.38, lpFreq: 6800, hpFreq: 45 },
     atari_pokey: { label: "1.79MHZ → ATARI POKEY", rate: 15700, bits: 4, drive: 0.36, lpFreq: 7400, hpFreq: 70 },
     arcade_ym2151: { label: "3.58MHZ → YAMAHA YM2151", rate: 32000, bits: 12, drive: 0.2, lpFreq: 14500, hpFreq: 35 },
+    ngpc_t6w28: { label: "3.07MHZ → T6W28 STEREO PSG", rate: 19200, bits: 4, drive: 0.3, lpFreq: 9800, hpFreq: 70 },
+    wonderswan_wsc: { label: "3.07MHZ → ASWAN WAVETABLE", rate: 24000, bits: 4, drive: 0.18, lpFreq: 12500, hpFreq: 50 },
+    lynx_mikey: { label: "16MHZ → MIKEY LFSR", rate: 16000, bits: 4, drive: 0.34, lpFreq: 8200, hpFreq: 65 },
+    famicom_vrc6: { label: "1.79MHZ → VRC6 + SAW", rate: 27965, bits: 4, drive: 0.28, lpFreq: 11500, hpFreq: 45 },
+    atari_tia: { label: "3.58MHZ → TIA 2-CH", rate: 15700, bits: 4, drive: 0.38, lpFreq: 7000, hpFreq: 80 },
   };
 
   function bitcrushBuffer(audioBuffer, chipId, character = 0.5, clock = 0.5) {

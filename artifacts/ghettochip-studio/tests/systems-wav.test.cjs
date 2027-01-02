@@ -1,10 +1,10 @@
-/* Golden accuracy checks for WAV export on all ten chip systems.
+/* Golden accuracy checks for WAV export on all sixteen chip systems.
  *
  * - Renders the same fixed short song through every system's offline WAV
  *   renderer (retro cores, NES APU, Game Boy APU, S-DSP WebAssembly) and
  *   compares peak, RMS, zero-crossing rate and 8 frequency bands against
  *   tests/golden-systems.json.
- * - Compares live core output with WAV output for the seven RetroChips systems.
+ * - Compares live core output with WAV output for the thirteen RetroChips systems.
  * - Decodes the exported VGM stream for Genesis and Arcade and checks that the
  *   encoded pitch, waits and key-ons match the song.
  *
@@ -342,7 +342,7 @@ function readVgmCommandStream(vgm) {
         ? { song: { seconds: SECONDS, tracks: TRACK_IDS, notes: NOTES }, systems: {} }
         : JSON.parse(fs.readFileSync(goldenPath, "utf8"));
 
-    check("golden suite covers all ten systems", SYSTEMS.length === 10, SYSTEMS);
+    check("golden suite covers all sixteen systems", SYSTEMS.length === 16, SYSTEMS);
 
     for (const systemId of SYSTEMS) {
         const bytes = renders[systemId];

@@ -11,6 +11,12 @@
  *   - SID 6581 (Commodore 64): 3 voices, ADSR, 23-bit noise, resonant filter
  *   - YM2612 + SN76489 (Sega Genesis): 4-operator FM + PSG
  *   - YM2151 (arcade): 8-channel 4-operator FM with stereo output
+ *   - Game Gear SN76489: stereo PSG with per-channel pan
+ *   - T6W28 (Neo Geo Pocket Color): stereo 3 tone + noise PSG
+ *   - WonderSwan ASWAN: 4 wavetable channels with stereo volume and noise
+ *   - Atari Lynx Mikey: 4 LFSR channels with rectangular/integrate output
+ *   - Famicom VRC6: 2 pulse channels with 1/16-8/16 duty plus sawtooth
+ *   - Atari 2600 TIA: 2 channels of polynomial, noise and divider waveforms
  *
  * Every core renders stereo PCM at 44,100 Hz. The shared browser pool renders
  * ahead into the same `spc-pcm-output` AudioWorklet queue used by the S-DSP,
@@ -4333,6 +4339,893 @@
     }
 
     // ------------------------------------------------------------------------
+    // Sega Game Gear — stereo SN76489
+    // ------------------------------------------------------------------------
+
+    class GameGearSn76489 extends Sn76489 {
+        constructor() {
+            super();
+            this.pan = [0, 0, 0, 0];
+        }
+
+        reset() {
+            super.reset();
+            this.pan = [0, 0, 0, 0];
+        }
+
+        program(channel, info) {
+            super.program(channel, info);
+            if (channel >= 0 && channel < 4) {
+                this.pan[channel] = clamp(Number(info.pan) || 0, -1, 1);
+            }
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const cyclesPerSub = SN_PSG_CLOCK / internalRate;
+            const lpAlpha = 1 - Math.exp((-TAU * 10500) / OUTPUT_RATE);
+            const masterClockPerSub = SN_CLOCK / internalRate;
+            for (let frame = 0; frame < frames; frame += 1) {
+                let sumL = 0;
+                let sumR = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (let c = 0; c < 3; c += 1) {
+                        if (this.volume[c] >= 15) continue;
+                        let counter = this.counters[c] - cyclesPerSub;
+                        const period = this.tone[c] || 0x400;
+                        while (counter <= 0) {
+                            this.outputs[c] ^= 1;
+                            counter += period;
+                        }
+                        this.counters[c] = counter;
+                        const value =
+                            (this.outputs[c] ? 1 : -1) * SN_GAIN[this.volume[c]];
+                        const pan = this.pan[c];
+                        sumL += value * (pan <= 0 ? 1 : 1 - pan);
+                        sumR += value * (pan >= 0 ? 1 : 1 + pan);
+                    }
+                    if (this.volume[3] < 15) {
+                        const rate = this.noiseControl & 3;
+                        let periodMaster = 512 << rate;
+                        if (rate === 3) {
+                            periodMaster = Math.max(
+                                1,
+                                (this.tone[2] || 0x400) * 16,
+                            );
+                        }
+                        this.noiseCounter -= masterClockPerSub;
+                        while (this.noiseCounter <= 0) {
+                            const feedback =
+                                (this.noiseControl & 4) !== 0
+                                    ? ((this.lfsr >> 0) ^ (this.lfsr >> 1)) & 1
+                                    : this.lfsr & 1;
+                            this.lfsr = (this.lfsr >> 1) | (feedback << 15);
+                            this.outputs[3] = this.lfsr & 1;
+                            this.noiseCounter += periodMaster;
+                        }
+                        const value =
+                            (this.outputs[3] ? 1 : -1) * SN_GAIN[this.volume[3]];
+                        const pan = this.pan[3];
+                        sumL += value * (pan <= 0 ? 1 : 1 - pan);
+                        sumR += value * (pan >= 0 ? 1 : 1 + pan);
+                    }
+                }
+                const sL = (sumL / SUB) * 0.25;
+                const sR = (sumR / SUB) * 0.25;
+                this.lpL += lpAlpha * (sL - this.lpL);
+                this.lpR += lpAlpha * (sR - this.lpR);
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Neo Geo Pocket Color — T6W28 stereo PSG
+    // ------------------------------------------------------------------------
+
+    const NGPC_CLOCK = 3072000;
+
+    class NgpcT6w28 {
+        constructor() {
+            this.reset();
+        }
+
+        reset() {
+            this.tone = [0x400, 0x400, 0x400];
+            this.volume = [15, 15, 15, 15];
+            this.pan = [0, 0, 0, 0];
+            this.noiseControl = 0;
+            this.counters = [0, 0, 0, 0];
+            this.outputs = [1, 1, 1, 1];
+            this.lfsr = 0x8000;
+            this.noiseCounter = 0;
+            this.lpL = 0;
+            this.lpR = 0;
+        }
+
+        tonePeriodFor(freq) {
+            const hz = clamp(Number(freq) || 440, 27, 20000);
+            return clamp(Math.round(NGPC_CLOCK / (32 * hz)), 1, 1023);
+        }
+
+        program(channel, info) {
+            if (channel < 0 || channel > 3) return;
+            this.volume[channel] = attenuationFor(info.volume);
+            this.pan[channel] = clamp(Number(info.pan) || 0, -1, 1);
+            if (channel === 3) {
+                const hz = clamp(Number(info.freq) || 1800, 40, 30000);
+                let rate = 0;
+                if (hz < 600) rate = 2;
+                else if (hz < 2500) rate = 1;
+                const periodic = info.kind === "rim";
+                this.noiseControl = (periodic ? 0 : 4) | rate;
+                this.lfsr = 0x8000;
+                this.outputs[3] = 1;
+                this.noiseCounter = 0;
+                return;
+            }
+            const period = this.tonePeriodFor(info.freq);
+            this.tone[channel] = period;
+            this.outputs[channel] = 1;
+            this.counters[channel] = period;
+        }
+
+        setVolume(channel, volume) {
+            if (channel >= 0 && channel < 4) {
+                this.volume[channel] = attenuationFor(volume);
+            }
+        }
+
+        setPitch(channel, freq) {
+            if (channel < 0 || channel > 3) return;
+            if (channel === 3) {
+                const hz = clamp(Number(freq) || 1800, 40, 30000);
+                let rate = 0;
+                if (hz < 600) rate = 2;
+                else if (hz < 2500) rate = 1;
+                this.noiseControl = (this.noiseControl & 4) | rate;
+                return;
+            }
+            const period = this.tonePeriodFor(freq);
+            this.tone[channel] = period;
+            this.counters[channel] = period;
+        }
+
+        noteOff(channel) {
+            if (channel >= 0 && channel < 4) this.volume[channel] = 15;
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const cyclesPerSub = NGPC_CLOCK / 16 / internalRate;
+            const lpAlpha = 1 - Math.exp((-TAU * 10500) / OUTPUT_RATE);
+            const masterClockPerSub = NGPC_CLOCK / internalRate;
+            for (let frame = 0; frame < frames; frame += 1) {
+                let sumL = 0;
+                let sumR = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (let c = 0; c < 3; c += 1) {
+                        if (this.volume[c] >= 15) continue;
+                        let counter = this.counters[c] - cyclesPerSub;
+                        const period = this.tone[c] || 0x400;
+                        while (counter <= 0) {
+                            this.outputs[c] ^= 1;
+                            counter += period;
+                        }
+                        this.counters[c] = counter;
+                        const value =
+                            (this.outputs[c] ? 1 : -1) * SN_GAIN[this.volume[c]];
+                        const pan = this.pan[c];
+                        sumL += value * (pan <= 0 ? 1 : 1 - pan);
+                        sumR += value * (pan >= 0 ? 1 : 1 + pan);
+                    }
+                    if (this.volume[3] < 15) {
+                        const rate = this.noiseControl & 3;
+                        let periodMaster = 512 << rate;
+                        if (rate === 3) {
+                            periodMaster = Math.max(
+                                1,
+                                (this.tone[2] || 0x400) * 16,
+                            );
+                        }
+                        this.noiseCounter -= masterClockPerSub;
+                        while (this.noiseCounter <= 0) {
+                            const feedback =
+                                (this.noiseControl & 4) !== 0
+                                    ? ((this.lfsr >> 0) ^ (this.lfsr >> 1)) & 1
+                                    : this.lfsr & 1;
+                            this.lfsr = (this.lfsr >> 1) | (feedback << 15);
+                            this.outputs[3] = this.lfsr & 1;
+                            this.noiseCounter += periodMaster;
+                        }
+                        const value =
+                            (this.outputs[3] ? 1 : -1) * SN_GAIN[this.volume[3]];
+                        const pan = this.pan[3];
+                        sumL += value * (pan <= 0 ? 1 : 1 - pan);
+                        sumR += value * (pan >= 0 ? 1 : 1 + pan);
+                    }
+                }
+                const sL = (sumL / SUB) * 0.25;
+                const sR = (sumR / SUB) * 0.25;
+                this.lpL += lpAlpha * (sL - this.lpL);
+                this.lpR += lpAlpha * (sR - this.lpR);
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Bandai WonderSwan / WonderSwan Color — ASWAN wavetable sound
+    // ------------------------------------------------------------------------
+
+    const WSC_CLOCK = 3072000;
+    const WSC_WAVE_LENGTH = 32;
+    const WSC_NOISE_TAPS = [14, 10, 13, 4, 8, 6, 9, 11];
+
+    function buildWscWave(kind) {
+        const wave = new Float32Array(WSC_WAVE_LENGTH);
+        for (let i = 0; i < WSC_WAVE_LENGTH; i += 1) {
+            let value;
+            switch (kind) {
+                case "triangle":
+                    value = i < 16 ? i / 15 : (31 - i) / 15;
+                    break;
+                case "pulse25":
+                    value = i < 8 ? 1 : 0;
+                    break;
+                case "sine":
+                    value = 0.5 + 0.5 * Math.sin((i / WSC_WAVE_LENGTH) * TAU);
+                    break;
+                default:
+                    value = i < 16 ? 1 : 0;
+            }
+            // The real hardware stores 32 four-bit samples.
+            wave[i] = (Math.round(clamp(value, 0, 1) * 15) - 7.5) / 7.5;
+        }
+        return wave;
+    }
+
+    const WSC_WAVES = {
+        square: buildWscWave("square"),
+        pulse25: buildWscWave("pulse25"),
+        triangle: buildWscWave("triangle"),
+        sine: buildWscWave("sine"),
+    };
+
+    class WonderSwan {
+        constructor() {
+            this.reset();
+        }
+
+        reset() {
+            this.divisor = new Uint16Array(4).fill(2047);
+            this.levels = new Float32Array(4);
+            this.pan = new Float32Array(4);
+            this.phase = new Float64Array(4);
+            this.waves = [
+                WSC_WAVES.square,
+                WSC_WAVES.square,
+                WSC_WAVES.square,
+                WSC_WAVES.square,
+            ];
+            this.noise = [false, false, false, false];
+            this.lfsr = new Uint16Array(4).fill(1);
+            this.noisePhase = new Float64Array(4);
+            this.lpL = 0;
+            this.lpR = 0;
+        }
+
+        divisorFor(freq) {
+            const hz = clamp(Number(freq) || 440, 27, 20000);
+            return clamp(Math.round(2048 - 96000 / hz), 0, 2047);
+        }
+
+        waveFor(info) {
+            switch (info.kind) {
+                case "bass":
+                case "pad":
+                case "strings":
+                case "organ":
+                case "ensemble":
+                case "flute":
+                case "guitar":
+                    return WSC_WAVES.triangle;
+                case "arp":
+                case "reed":
+                case "brass":
+                case "pluck":
+                case "piano":
+                    return WSC_WAVES.pulse25;
+                case "bell":
+                case "mallet":
+                    return WSC_WAVES.sine;
+                default:
+                    return WSC_WAVES.square;
+            }
+        }
+
+        program(channel, info) {
+            if (channel < 0 || channel > 3) return;
+            this.divisor[channel] = this.divisorFor(info.freq);
+            this.levels[channel] = clamp(Number(info.volume) || 0, 0, 1);
+            this.pan[channel] = clamp(Number(info.pan) || 0, -1, 1);
+            this.phase[channel] = 0;
+            this.noisePhase[channel] = 0;
+            this.noise[channel] =
+                channel === 3 &&
+                (info.category === "noise" || NOISE_KINDS.includes(info.kind));
+            this.waves[channel] = this.waveFor(info);
+            this.lfsr[channel] = 1;
+        }
+
+        setVolume(channel, volume) {
+            if (channel >= 0 && channel < 4) {
+                this.levels[channel] = clamp(Number(volume) || 0, 0, 1);
+            }
+        }
+
+        setPitch(channel, freq) {
+            if (channel >= 0 && channel < 4) {
+                this.divisor[channel] = this.divisorFor(freq);
+            }
+        }
+
+        noteOff(channel) {
+            if (channel >= 0 && channel < 4) this.levels[channel] = 0;
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const lpAlpha = 1 - Math.exp((-TAU * 11000) / OUTPUT_RATE);
+            for (let frame = 0; frame < frames; frame += 1) {
+                let left = 0;
+                let right = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (let c = 0; c < 4; c += 1) {
+                        const level = this.levels[c];
+                        if (level <= 0) continue;
+                        const sampleRate =
+                            WSC_CLOCK / (2048 - this.divisor[c]);
+                        let sample;
+                        if (this.noise[c]) {
+                            this.noisePhase[c] += sampleRate / internalRate;
+                            let guard = 0;
+                            while (this.noisePhase[c] >= 1 && guard < 64) {
+                                this.noisePhase[c] -= 1;
+                                const state = this.lfsr[c];
+                                const tap = WSC_NOISE_TAPS[0];
+                                const bit =
+                                    (1 ^ (state >> 7) ^ (state >> tap)) & 1;
+                                this.lfsr[c] = ((state << 1) | bit) & 0x7fff;
+                                guard += 1;
+                            }
+                            sample = this.lfsr[c] & 1 ? 1 : -1;
+                        } else {
+                            this.phase[c] += sampleRate / internalRate;
+                            if (this.phase[c] >= WSC_WAVE_LENGTH) {
+                                this.phase[c] %= WSC_WAVE_LENGTH;
+                            }
+                            sample = this.waves[c][Math.floor(this.phase[c])];
+                        }
+                        const value = sample * level * 0.22;
+                        const pan = this.pan[c];
+                        left += value * (pan <= 0 ? 1 : 1 - pan);
+                        right += value * (pan >= 0 ? 1 : 1 + pan);
+                    }
+                }
+                left /= SUB;
+                right /= SUB;
+                this.lpL += lpAlpha * (left - this.lpL);
+                this.lpR += lpAlpha * (right - this.lpR);
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Atari Lynx — Mikey 4-channel LFSR audio
+    // ------------------------------------------------------------------------
+
+    const LYNX_PRESCALERS_US = [1, 2, 4, 8, 16, 32, 64];
+    const LYNX_PARITY = (() => {
+        const table = new Uint8Array(4096);
+        for (let i = 0; i < 4096; i += 1) {
+            let value = i;
+            let parity = 0;
+            while (value) {
+                parity ^= value & 1;
+                value >>= 1;
+            }
+            table[i] = parity;
+        }
+        return table;
+    })();
+
+    class LynxMikey {
+        constructor() {
+            this.reset();
+        }
+
+        reset() {
+            this.channels = Array.from({ length: 4 }, () => ({
+                tapMask: 0x800,
+                prescalerUs: 1,
+                periodUs: 100,
+                phaseUs: 0,
+                lfsr: 0xfff,
+                integrate: false,
+                noise: false,
+                volume: 0,
+                pan: 0,
+                out: 0,
+                accum: 0,
+            }));
+            this.lpL = 0;
+            this.lpR = 0;
+        }
+
+        tune(channel, shiftHz, tapMask, integrate) {
+            const ch = this.channels[channel];
+            ch.tapMask = tapMask;
+            ch.integrate = integrate;
+            const periodUs = 1e6 / clamp(shiftHz, 2, 500000);
+            let prescalerUs = LYNX_PRESCALERS_US[LYNX_PRESCALERS_US.length - 1];
+            for (const candidate of LYNX_PRESCALERS_US) {
+                if (Math.round(periodUs / candidate) - 1 <= 255) {
+                    prescalerUs = candidate;
+                    break;
+                }
+            }
+            const backup = clamp(
+                Math.round(periodUs / prescalerUs) - 1,
+                0,
+                255,
+            );
+            ch.prescalerUs = prescalerUs;
+            ch.periodUs = (backup + 1) * prescalerUs;
+        }
+
+        program(channel, info) {
+            if (channel < 0 || channel > 3) return;
+            const ch = this.channels[channel];
+            const hz = clamp(Number(info.freq) || 440, 27, 20000);
+            const noise =
+                info.category === "noise" || NOISE_KINDS.includes(info.kind);
+            const integrate =
+                !noise &&
+                (LOW_KINDS.includes(info.kind) ||
+                    ["bell", "mallet", "flute", "organ"].includes(info.kind));
+            ch.noise = noise;
+            ch.volume = Math.round(clamp(Number(info.volume) || 0, 0, 1) * 127);
+            ch.pan = clamp(Number(info.pan) || 0, -1, 1);
+            ch.phaseUs = 0;
+            ch.accum = 0;
+            ch.out = 0;
+            if (noise) {
+                this.tune(channel, hz * 8, 0x0e53, false);
+                ch.lfsr = 0x0ace;
+            } else {
+                // Bit 11 only gives 12 zeros then 12 ones: a square wave at
+                // shiftHz / 24, or a triangle when the integrate mode is on.
+                this.tune(channel, hz * 24, 0x800, integrate);
+                ch.lfsr = 0xfff;
+            }
+        }
+
+        setVolume(channel, volume) {
+            const ch = this.channels[channel];
+            if (ch) ch.volume = Math.round(clamp(Number(volume) || 0, 0, 1) * 127);
+        }
+
+        setPitch(channel, freq) {
+            const ch = this.channels[channel];
+            if (!ch) return;
+            const hz = clamp(Number(freq) || 440, 27, 20000);
+            if (ch.noise) {
+                this.tune(channel, hz * 8, 0x0e53, false);
+            } else {
+                this.tune(channel, hz * 24, 0x800, ch.integrate);
+            }
+        }
+
+        noteOff(channel) {
+            const ch = this.channels[channel];
+            if (ch) {
+                ch.volume = 0;
+                ch.out = 0;
+                ch.accum = 0;
+            }
+        }
+
+        shift(channel) {
+            const ch = this.channels[channel];
+            const parity = LYNX_PARITY[ch.lfsr & ch.tapMask];
+            const bit = 1 ^ parity;
+            ch.lfsr = ((ch.lfsr << 1) | bit) & 0xfff;
+            if (ch.integrate) {
+                ch.accum = clamp(
+                    ch.accum + (bit ? ch.volume : -ch.volume),
+                    -127,
+                    127,
+                );
+                ch.out = ch.accum;
+            } else {
+                ch.out = bit ? ch.volume : -ch.volume;
+            }
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const dtUs = 1e6 / internalRate;
+            const lpAlpha = 1 - Math.exp((-TAU * 8200) / OUTPUT_RATE);
+            for (let frame = 0; frame < frames; frame += 1) {
+                let left = 0;
+                let right = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (let c = 0; c < 4; c += 1) {
+                        const ch = this.channels[c];
+                        if (ch.volume <= 0) continue;
+                        ch.phaseUs += dtUs;
+                        let guard = 0;
+                        while (ch.phaseUs >= ch.periodUs && guard < 64) {
+                            ch.phaseUs -= ch.periodUs;
+                            this.shift(c);
+                            guard += 1;
+                        }
+                        const value = (ch.out / 127) * 0.3;
+                        left += value * (ch.pan <= 0 ? 1 : 1 - ch.pan);
+                        right += value * (ch.pan >= 0 ? 1 : 1 + ch.pan);
+                    }
+                }
+                left /= SUB;
+                right /= SUB;
+                this.lpL += lpAlpha * (left - this.lpL);
+                this.lpR += lpAlpha * (right - this.lpR);
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Famicom VRC6 — 2 pulse channels + sawtooth
+    // ------------------------------------------------------------------------
+
+    const VRC6_CLOCK = 1789772.5;
+
+    class Vrc6 {
+        constructor() {
+            this.reset();
+        }
+
+        reset() {
+            this.channels = [0, 1, 2].map(() => ({
+                saw: false,
+                noise: false,
+                period: 0,
+                freq: 440,
+                duty: 3,
+                gain: 0,
+                phase: 0,
+                lfsr: 0x7fff,
+                accum: 0,
+                accumRate: 0,
+                step: 0,
+                stepPhase: 0,
+            }));
+            this.lpL = 0;
+            this.lpR = 0;
+        }
+
+        program(slot, info) {
+            const ch = this.channels[slot];
+            if (!ch) return;
+            const hz = clamp(Number(info.freq) || 440, 27, 20000);
+            const volume = clamp(Number(info.volume) || 0, 0, 1);
+            ch.saw = slot === 2;
+            ch.noise =
+                !ch.saw &&
+                (info.category === "noise" || NOISE_KINDS.includes(info.kind));
+            ch.freq = hz;
+            ch.phase = 0;
+            ch.lfsr = 0x7fff;
+            ch.accum = 0;
+            ch.step = 0;
+            ch.stepPhase = 0;
+            if (ch.saw) {
+                ch.accumRate = clamp(Math.round(volume * 42), 0, 42);
+                ch.period = clamp(
+                    Math.round(VRC6_CLOCK / (14 * hz)) - 1,
+                    0,
+                    4095,
+                );
+            } else {
+                ch.gain = Math.round(volume * 15);
+                const low =
+                    LOW_KINDS.includes(info.kind) || info.kind === "bass";
+                ch.duty = low ? 7 : 3;
+                ch.period = clamp(
+                    Math.round(VRC6_CLOCK / (16 * hz)) - 1,
+                    0,
+                    4095,
+                );
+            }
+        }
+
+        setVolume(slot, volume) {
+            const ch = this.channels[slot];
+            if (!ch) return;
+            const v = clamp(Number(volume) || 0, 0, 1);
+            if (ch.saw) ch.accumRate = clamp(Math.round(v * 42), 0, 42);
+            else ch.gain = Math.round(v * 15);
+        }
+
+        setPitch(slot, freq) {
+            const ch = this.channels[slot];
+            if (!ch) return;
+            const hz = clamp(Number(freq) || 440, 27, 20000);
+            ch.freq = hz;
+            const divider = ch.saw ? 14 : 16;
+            ch.period = clamp(
+                Math.round(VRC6_CLOCK / (divider * hz)) - 1,
+                0,
+                4095,
+            );
+        }
+
+        noteOff(slot) {
+            const ch = this.channels[slot];
+            if (!ch) return;
+            ch.gain = 0;
+            ch.accumRate = 0;
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const lpAlpha = 1 - Math.exp((-TAU * 11000) / OUTPUT_RATE);
+            for (let frame = 0; frame < frames; frame += 1) {
+                let sum = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (let slot = 0; slot < 3; slot += 1) {
+                        const ch = this.channels[slot];
+                        if (ch.saw) {
+                            if (ch.accumRate <= 0) continue;
+                            const tickRate = VRC6_CLOCK / (ch.period + 1);
+                            ch.stepPhase += tickRate / internalRate;
+                            let guard = 0;
+                            while (ch.stepPhase >= 1 && guard < 64) {
+                                ch.stepPhase -= 1;
+                                ch.step = (ch.step + 1) % 14;
+                                if (ch.step === 0) {
+                                    ch.accum = 0;
+                                } else if ((ch.step & 1) === 0) {
+                                    ch.accum = (ch.accum + ch.accumRate) & 0xff;
+                                }
+                                guard += 1;
+                            }
+                            const level = ((ch.accum >> 3) / 31) * 2 - 1;
+                            sum += level * 0.22;
+                        } else if (ch.noise) {
+                            if (ch.gain <= 0) continue;
+                            const hz = clamp(ch.freq, 40, 16000);
+                            ch.phase += (hz * 8) / internalRate;
+                            let guard = 0;
+                            while (ch.phase >= 1 && guard < 64) {
+                                ch.phase -= 1;
+                                const feedback =
+                                    ((ch.lfsr >> 0) ^ (ch.lfsr >> 1)) & 1;
+                                ch.lfsr =
+                                    (ch.lfsr >> 1) | (feedback << 14);
+                                guard += 1;
+                            }
+                            const sample = ch.lfsr & 1 ? 1 : -1;
+                            sum += sample * (ch.gain / 15) * 0.28;
+                        } else {
+                            if (ch.gain <= 0) continue;
+                            const hz = VRC6_CLOCK / (16 * (ch.period + 1));
+                            ch.phase += hz / internalRate;
+                            if (ch.phase >= 1) ch.phase -= Math.floor(ch.phase);
+                            const sample =
+                                ch.phase < (ch.duty + 1) / 16 ? 1 : -1;
+                            sum += sample * (ch.gain / 15) * 0.28;
+                        }
+                    }
+                }
+                const sample = sum / SUB;
+                this.lpL += lpAlpha * (sample - this.lpL);
+                this.lpR = this.lpL;
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // Atari 2600 TIA — 2-channel polynomial/noise and divider waveforms
+    // ------------------------------------------------------------------------
+
+    const TIA_CLOCK = 3579545 / 114; // 31,399.5 Hz audio reference (NTSC)
+
+    function tiaLfsrSequence(width, taps) {
+        const period = (1 << width) - 1;
+        const bits = new Uint8Array(period);
+        let state = period;
+        for (let i = 0; i < period; i += 1) {
+            bits[i] = state & 1;
+            let parity = 0;
+            for (const tap of taps) parity ^= (state >> tap) & 1;
+            state = (state >> 1) | (parity << (width - 1));
+        }
+        return bits;
+    }
+
+    function tiaDividerSequence(length, high) {
+        const bits = new Uint8Array(length);
+        for (let i = 0; i < Math.min(length, high); i += 1) bits[i] = 1;
+        return bits;
+    }
+
+    function tiaHoldSequence(bits, count) {
+        const out = new Uint8Array(bits.length * count);
+        for (let i = 0; i < out.length; i += 1) {
+            out[i] = bits[Math.floor(i / count)];
+        }
+        return out;
+    }
+
+    const TIA_POLY4 = tiaLfsrSequence(4, [0, 1]);
+    const TIA_POLY5 = tiaLfsrSequence(5, [0, 2]);
+    const TIA_POLY9 = tiaLfsrSequence(9, [0, 4]);
+    const TIA_MIXED_AUDC3 = (() => {
+        const out = new Uint8Array(465);
+        for (let i = 0; i < out.length; i += 1) {
+            out[i] = TIA_POLY4[i % 15] & TIA_POLY5[Math.floor(i / 15) % 31];
+        }
+        return out;
+    })();
+    const TIA_SEQUENCES = (() => {
+        const table = [];
+        table[0] = new Uint8Array([1]);
+        table[1] = TIA_POLY4;
+        table[2] = tiaHoldSequence(TIA_POLY4, 15);
+        table[3] = TIA_MIXED_AUDC3;
+        table[4] = tiaDividerSequence(2, 1);
+        table[5] = tiaDividerSequence(2, 1);
+        table[6] = tiaDividerSequence(31, 16);
+        table[7] = TIA_POLY5;
+        table[8] = TIA_POLY9;
+        table[9] = TIA_POLY5;
+        table[10] = tiaDividerSequence(31, 16);
+        table[11] = new Uint8Array([1]);
+        table[12] = tiaDividerSequence(6, 3);
+        table[13] = tiaDividerSequence(6, 3);
+        table[14] = tiaDividerSequence(93, 47);
+        table[15] = tiaHoldSequence(TIA_POLY5, 3);
+        return table;
+    })();
+
+    class Tia2600 {
+        constructor() {
+            this.reset();
+        }
+
+        reset() {
+            this.channels = [
+                { seq: TIA_SEQUENCES[0], pos: 0, audf: 0, phase: 0, gain: 0, noise: false },
+                { seq: TIA_SEQUENCES[0], pos: 0, audf: 0, phase: 0, gain: 0, noise: false },
+            ];
+            this.lpL = 0;
+            this.lpR = 0;
+        }
+
+        configurePitch(channel, info) {
+            const ch = this.channels[channel];
+            const hz = clamp(Number(info.freq) || 440, 27, 20000);
+            const noise =
+                info.category === "noise" || NOISE_KINDS.includes(info.kind);
+            ch.noise = noise;
+            if (noise) {
+                this.configureNoise(ch, hz);
+            } else if (hz >= 2500) {
+                ch.seq = TIA_SEQUENCES[4];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (2 * hz)) - 1, 0, 31);
+            } else if (hz >= 300) {
+                ch.seq = TIA_SEQUENCES[12];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (6 * hz)) - 1, 0, 31);
+            } else {
+                ch.seq = TIA_SEQUENCES[6];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (31 * hz)) - 1, 0, 31);
+            }
+            if (ch.pos >= ch.seq.length) ch.pos = 0;
+        }
+
+        configureNoise(ch, hz) {
+            ch.seq = TIA_SEQUENCES[8];
+            ch.audf = clamp(Math.round(TIA_CLOCK / (2 * hz)) - 1, 0, 31);
+        }
+
+        program(channel, info) {
+            if (channel < 0 || channel > 1) return;
+            const ch = this.channels[channel];
+            this.configurePitch(channel, info);
+            ch.gain = clamp(Number(info.volume) || 0, 0, 1) * 0.3;
+            ch.pos = 0;
+            ch.phase = 0;
+        }
+
+        setVolume(channel, volume) {
+            const ch = this.channels[channel];
+            if (ch) ch.gain = clamp(Number(volume) || 0, 0, 1) * 0.3;
+        }
+
+        setPitch(channel, freq) {
+            const ch = this.channels[channel];
+            if (!ch) return;
+            const hz = clamp(Number(freq) || 440, 27, 20000);
+            if (ch.noise) {
+                this.configureNoise(ch, hz);
+            } else if (hz >= 2500) {
+                ch.seq = TIA_SEQUENCES[4];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (2 * hz)) - 1, 0, 31);
+            } else if (hz >= 300) {
+                ch.seq = TIA_SEQUENCES[12];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (6 * hz)) - 1, 0, 31);
+            } else {
+                ch.seq = TIA_SEQUENCES[6];
+                ch.audf = clamp(Math.round(TIA_CLOCK / (31 * hz)) - 1, 0, 31);
+            }
+            if (ch.pos >= ch.seq.length) ch.pos = 0;
+        }
+
+        noteOff(channel) {
+            const ch = this.channels[channel];
+            if (ch) ch.gain = 0;
+        }
+
+        render(frames) {
+            const out = new Float32Array(frames * 2);
+            const internalRate = OUTPUT_RATE * SUB;
+            const lpAlpha = 1 - Math.exp((-TAU * 7000) / OUTPUT_RATE);
+            for (let frame = 0; frame < frames; frame += 1) {
+                let sum = 0;
+                for (let sub = 0; sub < SUB; sub += 1) {
+                    for (const ch of this.channels) {
+                        if (ch.gain <= 0) continue;
+                        const tickRate = TIA_CLOCK / (ch.audf + 1);
+                        ch.phase += tickRate / internalRate;
+                        let guard = 0;
+                        while (ch.phase >= 1 && guard < 64) {
+                            ch.phase -= 1;
+                            ch.pos = (ch.pos + 1) % ch.seq.length;
+                            guard += 1;
+                        }
+                        sum += (ch.seq[ch.pos] ? 1 : -1) * ch.gain;
+                    }
+                }
+                const sample = sum / SUB;
+                this.lpL += lpAlpha * (sample - this.lpL);
+                this.lpR = this.lpL;
+                out[frame * 2] = this.lpL;
+                out[frame * 2 + 1] = this.lpR;
+            }
+            return out;
+        }
+    }
+
+    // ------------------------------------------------------------------------
     // Browser pool
     // ------------------------------------------------------------------------
 
@@ -4423,6 +5316,82 @@
             noiseSlots: [0, 1, 2, 3, 4, 5, 6, 7],
             toneSlots: [0, 1, 2, 3, 4, 5, 6, 7],
             hardwareEnvelope: true,
+        },
+        gamegear_sn76489: {
+            coreType: "gamegear",
+            create: () => new GameGearSn76489(),
+            chipCount: 4,
+            slots: 4,
+            readyStatus: "GG PSG · READY · 4 × 4 CH",
+            resetStatus: "GG PSG · RESET",
+            fallbackStatus: "GG PSG · FALLBACK",
+            noiseSlots: [3],
+            toneSlots: [0, 1, 2],
+            hardwareEnvelope: false,
+        },
+        ngpc_t6w28: {
+            coreType: "t6w28",
+            create: () => new NgpcT6w28(),
+            chipCount: 4,
+            slots: 4,
+            readyStatus: "T6W28 · READY · 4 × 4 CH",
+            resetStatus: "T6W28 · RESET",
+            fallbackStatus: "T6W28 · FALLBACK",
+            noiseSlots: [3],
+            toneSlots: [0, 1, 2],
+            hardwareEnvelope: false,
+        },
+        wonderswan_wsc: {
+            coreType: "wonderswan",
+            create: () => new WonderSwan(),
+            chipCount: 4,
+            slots: 4,
+            readyStatus: "ASWAN · READY · 4 × 4 CH",
+            resetStatus: "ASWAN · RESET",
+            fallbackStatus: "ASWAN · FALLBACK",
+            noiseSlots: [3],
+            toneSlots: [0, 1, 2, 3],
+            kickSlots: [0, 1],
+            hardwareEnvelope: false,
+        },
+        lynx_mikey: {
+            coreType: "mikey",
+            create: () => new LynxMikey(),
+            chipCount: 4,
+            slots: 4,
+            readyStatus: "MIKEY · READY · 4 × 4 CH",
+            resetStatus: "MIKEY · RESET",
+            fallbackStatus: "MIKEY · FALLBACK",
+            noiseSlots: [0, 1, 2, 3],
+            toneSlots: [0, 1, 2, 3],
+            kickSlots: [0, 1],
+            hardwareEnvelope: false,
+        },
+        famicom_vrc6: {
+            coreType: "vrc6",
+            create: () => new Vrc6(),
+            chipCount: 4,
+            slots: 3,
+            readyStatus: "VRC6 · READY · 4 × 3 CH",
+            resetStatus: "VRC6 · RESET",
+            fallbackStatus: "VRC6 · FALLBACK",
+            noiseSlots: [0, 1],
+            toneSlots: [0, 1, 2],
+            kickSlots: [0, 1],
+            hardwareEnvelope: false,
+        },
+        atari_tia: {
+            coreType: "tia",
+            create: () => new Tia2600(),
+            chipCount: 4,
+            slots: 2,
+            readyStatus: "TIA · READY · 4 × 2 CH",
+            resetStatus: "TIA · RESET",
+            fallbackStatus: "TIA · FALLBACK",
+            noiseSlots: [0, 1],
+            toneSlots: [0, 1],
+            kickSlots: [0, 1],
+            hardwareEnvelope: false,
         },
     };
 
@@ -5680,6 +6649,12 @@
         CHIP_SPECS,
         SUPPORTED: Object.keys(CHIP_SPECS),
         Sn76489,
+        GameGearSn76489,
+        NgpcT6w28,
+        WonderSwan,
+        LynxMikey,
+        Vrc6,
+        Tia2600,
         Ay38910,
         Pokey,
         Huc6280,

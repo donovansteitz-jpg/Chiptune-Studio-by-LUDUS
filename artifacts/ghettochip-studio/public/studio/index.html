@@ -3162,15 +3162,23 @@
                                     <option value="snes_sdsp">SNES · S-DSP</option>
                                     <option value="nes_2a03">NES · 2A03 APU</option>
                                     <option value="gb_dmg">GAME BOY · DMG APU</option>
+                                    <option value="famicom_vrc6">FAMICOM · VRC6</option>
                                 </optgroup>
                                 <optgroup label="Sega">
                                     <option value="genesis_ym2612">GENESIS · YM2612 + PSG</option>
                                     <option value="sms_sn76489">MASTER SYSTEM · SN76489</option>
+                                    <option value="gamegear_sn76489">GAME GEAR · SN76489 STEREO</option>
+                                </optgroup>
+                                <optgroup label="Handhelds">
+                                    <option value="ngpc_t6w28">NEO GEO POCKET COLOR · T6W28</option>
+                                    <option value="wonderswan_wsc">WONDERSWAN / COLOR · ASWAN</option>
+                                    <option value="lynx_mikey">ATARI LYNX · MIKEY</option>
                                 </optgroup>
                                 <optgroup label="Home computers">
                                     <option value="pc_engine_huc6280">PC ENGINE · HuC6280</option>
                                     <option value="commodore_sid">C64 · SID 6581</option>
                                     <option value="atari_pokey">ATARI · POKEY</option>
+                                    <option value="atari_tia">ATARI 2600 · TIA</option>
                                     <option value="ay38910">MSX / ZX · AY-3-8910</option>
                                 </optgroup>
                                 <optgroup label="Arcade">
@@ -3528,6 +3536,12 @@
                                     <option value="atari_pokey">ATARI · POKEY</option>
                                     <option value="ay38910">MSX / ZX · AY-3-8910</option>
                                     <option value="arcade_ym2151">ARCADE · YM2151</option>
+                                    <option value="gamegear_sn76489">GAME GEAR · SN76489</option>
+                                    <option value="ngpc_t6w28">NEO GEO POCKET COLOR · T6W28</option>
+                                    <option value="wonderswan_wsc">WONDERSWAN · ASWAN</option>
+                                    <option value="lynx_mikey">ATARI LYNX · MIKEY</option>
+                                    <option value="famicom_vrc6">FAMICOM · VRC6</option>
+                                    <option value="atari_tia">ATARI 2600 · TIA</option>
                                 </select>
                             </label>
                             <label>CHARACTER
@@ -5740,6 +5754,54 @@
                     fallback: "YM2151 · FALLBACK",
                     voices: 16,
                 },
+                gamegear_sn76489: {
+                    id: "gamegear_sn76489",
+                    name: "Sega Game Gear SN76489",
+                    renderPath: "3.58MHZ → GG STEREO PSG · 4 CH",
+                    warming: "GG PSG · WARMING",
+                    fallback: "GG PSG · FALLBACK",
+                    voices: 16,
+                },
+                ngpc_t6w28: {
+                    id: "ngpc_t6w28",
+                    name: "Neo Geo Pocket Color T6W28",
+                    renderPath: "3.07MHZ → T6W28 STEREO PSG · 4 CH",
+                    warming: "T6W28 · WARMING",
+                    fallback: "T6W28 · FALLBACK",
+                    voices: 16,
+                },
+                wonderswan_wsc: {
+                    id: "wonderswan_wsc",
+                    name: "Bandai WonderSwan ASWAN",
+                    renderPath: "3.07MHZ → ASWAN WAVETABLE · 4 CH",
+                    warming: "ASWAN · WARMING",
+                    fallback: "ASWAN · FALLBACK",
+                    voices: 16,
+                },
+                lynx_mikey: {
+                    id: "lynx_mikey",
+                    name: "Atari Lynx Mikey",
+                    renderPath: "16MHZ → MIKEY LFSR · 4 CH",
+                    warming: "MIKEY · WARMING",
+                    fallback: "MIKEY · FALLBACK",
+                    voices: 16,
+                },
+                famicom_vrc6: {
+                    id: "famicom_vrc6",
+                    name: "Famicom VRC6",
+                    renderPath: "1.79MHZ → VRC6 PULSE + SAW · 3 CH",
+                    warming: "VRC6 · WARMING",
+                    fallback: "VRC6 · FALLBACK",
+                    voices: 18,
+                },
+                atari_tia: {
+                    id: "atari_tia",
+                    name: "Atari 2600 TIA",
+                    renderPath: "3.58MHZ → TIA · 2 CH",
+                    warming: "TIA · WARMING",
+                    fallback: "TIA · FALLBACK",
+                    voices: 12,
+                },
             };
 
             const SYSTEM_ALIASES = {
@@ -5756,6 +5818,28 @@
                 huc6280: "pc_engine_huc6280",
                 ym2151: "arcade_ym2151",
                 ay: "ay38910",
+                gg: "gamegear_sn76489",
+                gamegear: "gamegear_sn76489",
+                gamegear_psg: "gamegear_sn76489",
+                ngpc: "ngpc_t6w28",
+                neogeo: "ngpc_t6w28",
+                neogeo_pocket: "ngpc_t6w28",
+                neogeo_pocket_color: "ngpc_t6w28",
+                t6w28: "ngpc_t6w28",
+                wonderswan: "wonderswan_wsc",
+                wonderswan_color: "wonderswan_wsc",
+                wsc: "wonderswan_wsc",
+                swan: "wonderswan_wsc",
+                lynx: "lynx_mikey",
+                atari_lynx: "lynx_mikey",
+                mikey: "lynx_mikey",
+                vrc6: "famicom_vrc6",
+                famicom: "famicom_vrc6",
+                nes_vrc6: "famicom_vrc6",
+                tia: "atari_tia",
+                atari2600: "atari_tia",
+                atari_2600: "atari_tia",
+                vcs: "atari_tia",
             };
 
             function normalizeSystem(value) {
@@ -10038,7 +10122,7 @@
             }
 
             // Render notes through the selected system's chip core. SNES, NES,
-            // and Game Boy use their playback cores; the seven retro systems
+            // and Game Boy use their playback cores; the thirteen retro systems
             // use RetroChips.renderSongWav. The light fallback stays only as a
             // safety net when a core module fails to load.
             async function renderSongWavForSystem(notes, seconds, systemId) {

@@ -1,6 +1,6 @@
 # Extra retro chip models
 
-Chiptune Studio includes seven additional chip backends in
+Chiptune Studio includes thirteen additional chip backends in
 `public/retro-chips.js`, loaded by `public/studio/index.html` and selected in
 the `SYSTEM` switcher:
 
@@ -13,6 +13,12 @@ the `SYSTEM` switcher:
 | `ATARI · POKEY` | `atari_pokey` | 4 × 4 |
 | `MSX / ZX · AY-3-8910` | `ay38910` | 4 × 4 (3 tone + noise) |
 | `ARCADE · YM2151 FM` | `arcade_ym2151` | 2 × 8 |
+| `GAME GEAR · SN76489 STEREO` | `gamegear_sn76489` | 4 × 4 (3 tone + noise) |
+| `NEO GEO POCKET COLOR · T6W28` | `ngpc_t6w28` | 4 × 4 (3 tone + noise) |
+| `WONDERSWAN / COLOR · ASWAN` | `wonderswan_wsc` | 4 × 4 (3 wave + noise) |
+| `ATARI LYNX · MIKEY` | `lynx_mikey` | 4 × 4 |
+| `FAMICOM · VRC6` | `famicom_vrc6` | 4 × 3 (2 pulse + sawtooth) |
+| `ATARI 2600 · TIA` | `atari_tia` | 4 × 2 |
 
 The code is original and written for this project. No third-party emulator
 source, game ROMs, or commercial sound samples are included. Output is
@@ -68,6 +74,28 @@ AudioWorklet queue, then resampled to the browser audio rate.
   reset bits, status flags, optional IRQ callback and CSM key-on of all
   channels (`$10-$14`); one-sample operator pipeline delays; 10-bit output
   quantisation. Runs two cores (16 channels).
+- **Game Gear SN76489:** the SN76489 tone and noise generators with per-channel
+  stereo pan. The real Game Gear wires the mono PSG to both speakers, so the
+  pan is a studio stereo spread of the same four channels.
+- **T6W28 (Neo Geo Pocket Color):** 3.072 MHz clock; three 10-bit square tone
+  counters (clock / (32 × period), mapped from pitch); 15/16-bit LFSR noise at
+  four shift rates; 16-step attenuation applied per output side, so each of the
+  four channels has its own left/right balance.
+- **ASWAN (WonderSwan / WonderSwan Color):** 3.072 MHz clock; four channels
+  with 32-step four-bit waveforms (clock / (2048 − divisor)); 4-bit channel
+  volume; per-channel stereo balance; 15-bit LFSR noise with the hardware tap
+  set on channel 4.
+- **Mikey (Atari Lynx):** four LFSR channels with 12-bit shift registers,
+  hardware-selectable taps, prescalers from 1 to 64 microseconds, 8-bit backup
+  dividers, rectangular or integrate output mode, and 7-bit volume with pan.
+- **VRC6 (Famicom expansion):** 1.7897725 MHz clock; two pulse channels with
+  1/16 to 8/16 duty (clock / (16 × (period + 1))); a sawtooth channel (clock /
+  (14 × (period + 1))) with the hardware 14-step accumulator that adds 0 to 6
+  times per step; 4-bit volume and a 12-bit tone period.
+- **TIA (Atari 2600):** 3.579545 MHz / 114 audio clock; two channels, each with
+  a 16-entry AUDC table of polynomial (4/5/9-bit LFSR), noise, and divider
+  waveforms; 5-bit AUDf frequency divider; 4-bit volume; short low-pass
+  output filter.
 
 ## Pool and studio routing
 
@@ -164,7 +192,7 @@ system and date. **VGZ** writes the same VGM stream compressed with gzip
   (`CompressionStream` in the browser).
 - **WAV**: offline 16-bit stereo 44.1 kHz render of the whole song through the
   same chip cores used for playback. `RetroChips.renderSongWav` renders the
-  seven retro systems, `NesApu.renderSongWav` uses the NES pool classes,
+  thirteen retro systems, `NesApu.renderSongWav` uses the NES pool classes,
   `GameBoyApu.renderSongWav` uses the DMG pool classes, and
   `SnesOfflineWav.renderSongWav` drives the S-DSP WebAssembly core with the
   same BRR sample setup, voices, master volume and echo as live playback. The
@@ -189,7 +217,7 @@ FM Lab and Sample Lab use focus-visible styles, readable `aria-label`s and
 responsive layouts down to phone widths.
 The SYSTEM selector also includes the SNES S-DSP (`SPC700_BUILD.md`), Game Boy
 DMG (`GB_APU.md`), and NES 2A03 (`NES_APU.md`) options. The catalog exposes the
-same ten systems. System links from the storefront use `/studio/?system=<id>`;
+same sixteen systems. System links from the storefront use `/studio/?system=<id>`;
 the studio maps catalog aliases such as `gameboy_lr35902` to its internal
 `gb_dmg` id.
 
@@ -202,9 +230,9 @@ codes. It also compares four rendered FM fingerprints against
 silently. `tests/midi-export.test.cjs` checks the MIDI writer.
 `tests/vgm-decode.test.cjs` decodes VGM files with an independent decoder and
 checks headers, waits, loop points, GD3 tags and multi-block PCM data.
-`tests/systems-wav.test.cjs` compares WAV renders from all ten systems
+`tests/systems-wav.test.cjs` compares WAV renders from all sixteen systems
 against `tests/golden-systems.json`, checks live-core versus WAV pitch and
-loudness for the seven retro systems, and decodes exported Genesis and Arcade
+loudness for the thirteen retro systems, and decodes exported Genesis and Arcade
 VGM streams to confirm pitch and timing. `tests/studio-browser.test.cjs` runs
 the studio in Chromium, Firefox and WebKit in CI (native form controls, FM
 Lab, Sample Lab, automation, VGM/VGZ/WAV/MIDI downloads, stems, autosave,
@@ -241,7 +269,17 @@ complete chips. They do not model:
   renderers still schedule ahead from a timer on the main page thread);
 - POKEY 16-bit joined channels, 9-bit baud-mode details, or two-tone mode;
 - HuC6280 direct D/A mode and exact shared waveform-RAM behavior;
-- expansion audio, ROM playback, or copyrighted sound data.
+- Game Gear stereo pan is a software spread of the mono SN76489 output, not a
+  hardware stereo stage;
+- T6W28 register-write timing or the exact output-stage mixing of both sides;
+- ASWAN wave-RAM writes during playback, 9-bit phase details, or CPU/DMA audio
+  interaction;
+- Mikey exact LFSR seeding and the real console's audio mixing circuit;
+- VRC6 register-write timing, high-rate clock artifacts, or exact sawtooth
+  DAC output beyond the 14-step, 0-6 add accumulator;
+- TIA music-frame timing, exact AUDC phase alignment, or the analog output
+  stage;
+- expansion audio beyond the VRC6 core, ROM playback, or copyrighted sound data.
 
 The systems still play only original procedural patches generated by the
 workstation. The chip models shape those patches through their own synthesis
