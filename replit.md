@@ -25,7 +25,10 @@ pnpm --filter @workspace/api-spec run codegen      # regenerate clients from the
 - **Storefront**: `pnpm --filter @workspace/ghettochip-studio run build` writes
   `artifacts/ghettochip-studio/dist/public`. Host that folder on any static host.
   `firebase.json` is wired for Firebase Hosting and rewrites `/beat/**` to the
-  studio document so share links resolve.
+  studio document so share links resolve. Deploy with
+  `npx firebase-tools deploy --only hosting --project chiptune-studio` after
+  `firebase login` or with `FIREBASE_TOKEN` set. ChromeOS users install the
+  hosted `/studio/` page as an offline Chrome web app.
 - **API**: `render.yaml` builds and runs `artifacts/api-server`. Set
   `DATABASE_URL` and `CORS_ORIGIN` in the host panel. `GET /api/health` is the
   readiness probe.

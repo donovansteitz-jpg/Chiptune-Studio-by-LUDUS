@@ -8,9 +8,11 @@
     "build": "vite build --config vite.config.ts",
     "serve": "vite preview --config vite.config.ts --host 0.0.0.0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node tests/fm-engine.test.cjs && node tests/midi-export.test.cjs",
+    "test": "node tests/fm-engine.test.cjs && node tests/midi-export.test.cjs && node tests/vgm-decode.test.cjs && node tests/systems-wav.test.cjs",
     "test:fm": "node tests/fm-engine.test.cjs",
     "test:midi": "node tests/midi-export.test.cjs",
+    "test:vgm": "node tests/vgm-decode.test.cjs",
+    "test:systems": "node tests/systems-wav.test.cjs",
     "test:browser": "node tests/studio-browser.test.cjs",
     "profile:fm": "node tests/profile-fm.cjs"
   },

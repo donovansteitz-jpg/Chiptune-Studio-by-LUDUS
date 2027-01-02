@@ -4,7 +4,12 @@
         <meta charset="UTF-8" />
         <base href="/" />
         <meta name="ghettochip-api-base" content="" />
-        <link rel="icon" href="data:," />
+        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="apple-touch-icon" href="/studio/icon-192.png" />
+        <link rel="manifest" href="/studio/manifest.webmanifest" />
+        <meta name="theme-color" content="#1a103c" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta
             name="viewport"
             content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
@@ -1075,6 +1080,36 @@
 
             input[type="file"] {
                 display: none;
+            }
+            .autosave-banner {
+                display: none;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                flex-wrap: wrap;
+                padding: 7px 10px;
+                margin-bottom: 6px;
+                border: 2px solid var(--accent-cyan);
+            }
+            .autosave-banner.open {
+                display: flex;
+            }
+            .autosave-copy {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                font-size: 10px;
+                font-weight: 600;
+            }
+            .autosave-copy strong {
+                color: var(--accent-cyan);
+                font-size: 9px;
+                letter-spacing: 0.08em;
+            }
+            .autosave-actions {
+                display: flex;
+                gap: 5px;
+                flex-wrap: wrap;
             }
             .workflow-toolbar {
                 display: flex;
@@ -2557,12 +2592,52 @@
                 outline: 2px solid var(--accent-pink, #ff4d8d);
                 outline-offset: 1px;
             }
+            .auto-curve-bar {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+                margin-top: 8px;
+            }
+            .auto-curve-bar label {
+                display: flex;
+                align-items: center;
+                gap: 5px;
+                font-size: 9px;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+            }
+            .auto-curve-bar select {
+                font-size: 10px;
+                padding: 3px 5px;
+            }
+            .auto-curve-hint {
+                font-size: 8px;
+                color: var(--text-muted, #9aa);
+                letter-spacing: 0.03em;
+            }
+            #auto-curve {
+                display: block;
+                width: 100%;
+                height: auto;
+                margin-top: 8px;
+                border: 1px solid var(--panel-border, #334);
+                border-radius: 4px;
+                background: rgba(0, 0, 0, 0.28);
+                touch-action: none;
+                cursor: crosshair;
+            }
+            #auto-curve[hidden],
+            .auto-lanes[hidden] {
+                display: none !important;
+            }
             @media (max-width: 760px) {
                 .settings-export-fields {
                     grid-template-columns: 1fr;
                 }
                 .fm-lab-row select,
                 #fm-lab-midi-input,
+                #fm-lab-midi-output,
                 #fm-lab-bank-name {
                     max-width: 100%;
                     flex: 1 1 140px;
@@ -2812,6 +2887,16 @@
         </style>
     </head>
     <body>
+        <div class="panel autosave-banner" id="autosave-banner" role="status" aria-live="polite">
+            <div class="autosave-copy">
+                <strong>AUTOSAVE FOUND</strong>
+                <span id="autosave-banner-text">RESTORE YOUR LAST SESSION?</span>
+            </div>
+            <div class="autosave-actions">
+                <button class="btn btn-play" id="autosave-restore" type="button">RESTORE</button>
+                <button class="btn" id="autosave-dismiss" type="button">DISMISS</button>
+            </div>
+        </div>
         <!-- TRANSPORT -->
         <div class="panel public-beat-banner" id="public-beat-banner">
             <div class="public-beat-copy">
@@ -3493,6 +3578,9 @@
                         <input type="text" id="fm-lab-bank-name" maxlength="32" placeholder="PATCH NAME" aria-label="Name for saving to your bank" />
                         <button type="button" class="btn" id="fm-lab-save-bank" title="Save this patch to your personal bank">SAVE TO BANK</button>
                         <button type="button" class="btn" id="fm-lab-delete-bank" title="Delete the selected personal patch">DELETE</button>
+                        <button type="button" class="btn" id="fm-lab-export-bank" title="Download your personal patch bank as a JSON file">EXPORT BANK</button>
+                        <button type="button" class="btn" id="fm-lab-import-bank" title="Import patches from a bank JSON file">IMPORT BANK</button>
+                        <input type="file" id="fm-lab-bank-upload" accept=".json,application/json" aria-label="Import FM patch bank file" />
                         <button type="button" class="btn" id="fm-lab-share" title="Copy a share link and code for this patch">SHARE PATCH</button>
                     </div>
                     <div class="fm-lab-row fm-lab-midi-row">
@@ -3500,6 +3588,12 @@
                         <select id="fm-lab-midi-input" aria-label="Live MIDI input device"><option value="">NO MIDI INPUT</option></select>
                         <button type="button" class="btn" id="fm-lab-midi-record">RECORD TAKE · OFF</button>
                         <span class="fm-lab-midi-status" id="fm-lab-midi-status" role="status">LIVE MIDI OFF</span>
+                    </div>
+                    <div class="fm-lab-row fm-lab-midi-row">
+                        <select id="fm-lab-midi-output" aria-label="MIDI output device"><option value="">NO MIDI OUTPUT</option></select>
+                        <button type="button" class="btn" id="fm-lab-clock-out" aria-pressed="false" title="Send MIDI clock and transport to the selected output while playing">CLOCK OUT · OFF</button>
+                        <button type="button" class="btn" id="fm-lab-clock-in" aria-pressed="false" title="Follow MIDI clock and transport from the selected input">FOLLOW CLOCK · OFF</button>
+                        <span class="fm-lab-midi-status" id="fm-lab-midi-clock-status" role="status">MIDI OUT OFF · SELECT A PORT</span>
                     </div>
                     <div class="fm-lab-row">
                         <div class="fm-lab-ab" role="group" aria-label="FM chip A/B switch">
@@ -3671,12 +3765,20 @@
                 </div>
                 <div class="modal-scroll-area">
                     <p class="fm-lab-help">
-                        Click a step to cycle its value. Right-click a step to clear it.
-                        Lanes change the channel's FM patch for the current pattern.
-                        Automation sounds on Genesis YM2612 and Arcade YM2151. If no custom
-                        patch is applied, the channel starts from a chip preset.
+                        Click a step to cycle its value, or open CURVE VIEW and drag points.
+                        Right-click a step to clear it. FM lanes change the channel's FM patch
+                        on Genesis YM2612 and Arcade YM2151. Pitch and pan lanes also shape
+                        live playback and exports on every system.
                     </p>
+                    <div class="auto-curve-bar">
+                        <label>LANE
+                            <select id="auto-curve-lane" aria-label="Curve view lane"></select>
+                        </label>
+                        <button type="button" class="btn" id="auto-view-toggle" aria-pressed="false" title="Switch between the step grid and the curve view">CURVE VIEW</button>
+                        <span class="auto-curve-hint">CURVE VIEW: DRAG POINTS UP OR DOWN · CLICK AN EMPTY STEP TO ADD · RIGHT-CLICK TO CLEAR</span>
+                    </div>
                     <div class="auto-lanes" id="auto-lanes"></div>
+                    <canvas id="auto-curve" width="880" height="200" aria-label="Automation curve editor. Drag points to change the selected lane." hidden></canvas>
                     <div class="fm-lab-actions">
                         <button type="button" class="btn" id="auto-clear">CLEAR ALL LANES</button>
                     </div>
@@ -3802,13 +3904,16 @@
                             <div class="settings-row-desc">
                                 VGM writes Genesis YM2612 or Arcade YM2151 registers,
                                 DAC drums, custom samples, loop points and GD3 tags.
-                                WAV renders the song offline. MIDI writes tracks with
-                                mod wheel, sustain and pitch bend expression.
+                                WAV renders the song offline through the selected chip
+                                core. STEMS writes one aligned WAV per track in a ZIP. MIDI
+                                writes tracks with mod wheel, sustain and pitch bend expression.
                             </div>
                         </div>
                         <div class="settings-export-buttons">
                             <button class="btn" id="btn-export-vgm" title="Export song as VGM">EXPORT VGM</button>
+                            <button class="btn" id="btn-export-vgz" title="Export gzip-compressed VGM (.vgz)">EXPORT VGZ</button>
                             <button class="btn" id="btn-export-wav" title="Export song as WAV audio">EXPORT WAV</button>
+                            <button class="btn" id="btn-export-stems" title="Export one aligned WAV per track in a ZIP">EXPORT STEMS</button>
                             <button class="btn" id="btn-export-midi" title="Export song as MIDI">EXPORT MIDI</button>
                         </div>
                     </div>
@@ -3828,7 +3933,8 @@
                         <p class="chain-help" style="grid-column: 1 / -1; margin: 2px 0 0">
                             Set both loop blocks (1 to 16, inclusive) to add a VGM loop. Use the same
                             number twice to loop one block. Leave both at 0 for no loop.
-                            WAV and MIDI always export the full arrangement.
+                            WAV and MIDI always export the full arrangement. STEMS writes one WAV
+                            per track, all aligned to the same start time, inside a ZIP file.
                         </p>
                     </div>
                     <div class="settings-secret" id="settings-easter" hidden>
@@ -3911,6 +4017,7 @@
         <script src="spc-runtime.js"></script>
         <script src="vsti-dsp.js"></script>
         <script src="/retro-processors.js"></script>
+        <script src="snes-offline-wav.js"></script>
         <script src="public-link-client.js"></script>
         <script src="midi-import.js"></script>
         <script src="midi-export.js"></script>
@@ -5539,13 +5646,13 @@
                 EVOLR: 0x3c,
                 KON: 0x4c,
                 KOFF: 0x5c,
-                DIR: 0x5d,
+                DIR: 0x4d,
                 EFB: 0x0d,
-                PMON: 0x2d,
-                EON: 0x4d,
-                NON: 0x3d,
-                ESA: 0x6d,
-                EDL: 0x7d,
+                PMON: 0x1d,
+                NON: 0x2d,
+                EON: 0x3d,
+                ESA: 0x5d,
+                EDL: 0x6d,
                 FLG: 0x6c,
                 voice(index) {
                     return index * 0x10;
@@ -6313,11 +6420,18 @@
             }
 
             // --- FM AUTOMATION HELPERS ---
+            const FM_AUTO_LEVELS = [null, 0, 0.25, 0.5, 0.75, 1];
+            const FM_AUTO_LEVEL_FMT = (v) => (v == null ? "" : `${Math.round(v * 100)}`);
             const FM_AUTO_LANES = [
                 { key: "feedback", label: "FEEDBACK", values: [null, 0, 2, 4, 7], fmt: (v) => (v == null ? "" : String(v)) },
                 { key: "alg", label: "ALGORITHM", values: [null, 0, 1, 2, 3, 4, 5, 6, 7], fmt: (v) => (v == null ? "" : String(v)) },
-                { key: "lfo", label: "LFO DEPTH", values: [null, 0, 0.25, 0.5, 0.75, 1], fmt: (v) => (v == null ? "" : `${Math.round(v * 100)}`) },
-                { key: "op1", label: "OP1 LEVEL", values: [null, 0, 0.25, 0.5, 0.75, 1], fmt: (v) => (v == null ? "" : `${Math.round(v * 100)}`) },
+                { key: "lfo", label: "LFO DEPTH", values: [null, 0, 0.25, 0.5, 0.75, 1], fmt: FM_AUTO_LEVEL_FMT },
+                { key: "op1", label: "OP1 LEVEL", values: FM_AUTO_LEVELS, fmt: FM_AUTO_LEVEL_FMT },
+                { key: "op2", label: "OP2 LEVEL", values: FM_AUTO_LEVELS, fmt: FM_AUTO_LEVEL_FMT },
+                { key: "op3", label: "OP3 LEVEL", values: FM_AUTO_LEVELS, fmt: FM_AUTO_LEVEL_FMT },
+                { key: "op4", label: "OP4 LEVEL", values: FM_AUTO_LEVELS, fmt: FM_AUTO_LEVEL_FMT },
+                { key: "pitch", label: "PITCH", values: [null, -12, -7, -5, -3, -1, 0, 1, 2, 3, 4, 5, 7, 12], fmt: (v) => (v == null ? "" : `${v > 0 ? "+" : ""}${v}`) },
+                { key: "pan", label: "PAN", values: [null, -1, -0.5, 0, 0.5, 1], fmt: (v) => (v == null ? "" : v === 0 ? "C" : `${v < 0 ? "L" : "R"}${Math.round(Math.abs(v) * 100)}`) },
                 { key: "timer", label: "TIMER FX", values: [null, "timer-arpeggio", "stepped-vibrato", "sample-hold", "csm-snare"], fmt: (v) => (v == null ? "" : v === "timer-arpeggio" ? "ARP" : v === "stepped-vibrato" ? "VIB" : v === "sample-hold" ? "S&H" : "CSM") },
             ];
             function getAutomationStore(patternIndex, trackId) {
@@ -6358,12 +6472,22 @@
                 const alg = at("alg");
                 const lfo = at("lfo");
                 const op1 = at("op1");
+                const op2 = at("op2");
+                const op3 = at("op3");
+                const op4 = at("op4");
+                const pitch = at("pitch");
+                const pan = at("pan");
                 const timer = at("timer");
                 if (
                     fb == null &&
                     alg == null &&
                     lfo == null &&
                     op1 == null &&
+                    op2 == null &&
+                    op3 == null &&
+                    op4 == null &&
+                    pitch == null &&
+                    pan == null &&
                     timer == null
                 ) {
                     return null;
@@ -6372,7 +6496,17 @@
                 if (fb != null) out.fb = fb;
                 if (alg != null) out.alg = alg;
                 if (lfo != null) out.lfoDepth = lfo;
-                if (op1 != null) out.opLevel = { op: 0, value: op1 };
+                const opLevels = [];
+                if (op1 != null) opLevels.push({ op: 0, value: op1 });
+                if (op2 != null) opLevels.push({ op: 1, value: op2 });
+                if (op3 != null) opLevels.push({ op: 2, value: op3 });
+                if (op4 != null) opLevels.push({ op: 3, value: op4 });
+                if (opLevels.length) {
+                    out.opLevels = opLevels;
+                    out.opLevel = opLevels[0];
+                }
+                if (pitch != null) out.pitch = pitch;
+                if (pan != null) out.pan = pan;
                 if (timer != null) out.timerFx = timer;
                 return out;
             }
@@ -6403,7 +6537,8 @@
                     automation.fb != null ||
                     automation.alg != null ||
                     automation.lfoDepth != null ||
-                    (automation.opLevel && automation.opLevel.value != null);
+                    (automation.opLevel && automation.opLevel.value != null) ||
+                    (Array.isArray(automation.opLevels) && automation.opLevels.length > 0);
                 if (!needsPatch) return basePatch || null;
                 const base = fmAutomationBasePatch(basePatch);
                 if (!base) return basePatch || null;
@@ -6423,11 +6558,17 @@
                     patch.lfo.am = (Number(patch.lfo.am) || 0) * depth;
                     if (patch.lfo.pm <= 0 && patch.lfo.am <= 0) patch.lfo = null;
                 }
-                if (automation.opLevel && automation.opLevel.value != null) {
-                    const op = Math.max(0, Math.min(3, Math.round(automation.opLevel.op || 0)));
+                const levels = Array.isArray(automation.opLevels)
+                    ? automation.opLevels
+                    : automation.opLevel && automation.opLevel.value != null
+                      ? [automation.opLevel]
+                      : [];
+                for (const entry of levels) {
+                    if (!entry || entry.value == null) continue;
+                    const op = Math.max(0, Math.min(3, Math.round(entry.op || 0)));
                     patch.level[op] = Math.max(
                         0,
-                        Math.min(1, Number(automation.opLevel.value) || 0),
+                        Math.min(1, Number(entry.value) || 0),
                     );
                 }
                 return window.RetroChips.normalizeFmPatch(patch);
@@ -6758,6 +6899,16 @@
                         trackFx.timerFx = automation.timerFx;
                     }
                     pitchMod *= Math.pow(2, Number(params.pitch || 0) / 12);
+                    if (automation && Number.isFinite(Number(automation.pitch))) {
+                        pitchMod *= Math.pow(2, Number(automation.pitch) / 12);
+                    }
+                    const effectivePan =
+                        automation && Number.isFinite(Number(automation.pan))
+                            ? Math.max(-1, Math.min(1, Number(automation.pan)))
+                            : track
+                              ? track.pan
+                              : 0;
+                    midiOutTrigger(track, t, pitchMod, params);
                     const soundId = (track && track.soundId) || sound;
                     if (
                         !customAudioBuffers[sound] &&
@@ -6783,7 +6934,7 @@
                             pitch: pitchMod,
                             params: retroParams,
                             volume: track ? track.vol : 0.7,
-                            pan: track ? track.pan : 0,
+                            pan: effectivePan,
                             fx: track ? trackFx : null,
                         });
                         return;
@@ -6801,7 +6952,7 @@
                             pitch: pitchMod,
                             params: retroParams,
                             volume: track ? track.vol : 0.7,
-                            pan: track ? track.pan : 0,
+                            pan: effectivePan,
                             fx: track ? trackFx : null,
                         });
                         return;
@@ -6825,7 +6976,7 @@
                             pitch: pitchMod,
                             params: retroParams,
                             volume: track ? track.vol : 0.7,
-                            pan: track ? track.pan : 0,
+                            pan: effectivePan,
                             sampleBuffer: retroSampleOk ? customBuffer : null,
                             fx: track ? trackFx : null,
                         });
@@ -6859,7 +7010,7 @@
                             pitch: pitchMod,
                             params,
                             volume: track ? track.vol : 0.7,
-                            pan: track ? track.pan : 0,
+                            pan: effectivePan,
                             sampleBuffer: customAudioBuffers[sound] || null,
                             fx: track?.fx || null,
                         });
@@ -8859,11 +9010,13 @@
                         audio.ctx.currentTime +
                         (audio.usesChipBackend() ? 0.12 : 0.05);
                     scheduler();
+                    midiClockOnStart();
                     btn.classList.add("active");
                     btn.innerHTML =
                         '<svg class="v-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h12v12H6z"/></svg> STOP';
                 } else {
                     clearTimeout(timerId);
+                    midiClockOnStop();
                     btn.classList.remove("active");
                     btn.innerHTML =
                         '<svg class="v-icon" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></svg> PLAY';
@@ -9407,16 +9560,34 @@
                             auto && auto.timerFx ? auto.timerFx : timerFx;
                         const emit = (at, duration, freq, extra = {}) => {
                             if (at >= totalSeconds + 1) return;
+                            const stepAuto = extra.automation || null;
+                            const autoPitch =
+                                stepAuto && Number.isFinite(Number(stepAuto.pitch))
+                                    ? Number(stepAuto.pitch)
+                                    : 0;
+                            const autoPan =
+                                stepAuto && Number.isFinite(Number(stepAuto.pan))
+                                    ? Number(stepAuto.pan)
+                                    : null;
+                            const clampedFreq = Math.max(
+                                16,
+                                Math.min(16000, freq * Math.pow(2, autoPitch / 12)),
+                            );
                             notes.push({
                                 at: Math.max(0, at),
                                 duration: Math.max(0.04, duration),
                                 kind: recipe.kind,
                                 channel,
-                                freq: Math.max(16, Math.min(16000, freq)),
+                                freq: clampedFreq,
+                                baseTone,
+                                pitchRatio: baseTone > 0 ? clampedFreq / baseTone : 1,
                                 volume: 0.72,
-                                pan: Number(track.pan) || 0,
+                                pan: autoPan != null ? autoPan : Number(track.pan) || 0,
                                 patch,
                                 timerFx,
+                                trackId: track.id,
+                                soundId,
+                                fx: track.fx && typeof track.fx === "object" ? { ...track.fx } : null,
                                 ...extra,
                             });
                         };
@@ -9472,6 +9643,7 @@
                                                     : event.modulation,
                                             patch: patchAt(auto),
                                             timerFx: timerAt(auto),
+                                            automation: auto || null,
                                         },
                                         ratio,
                                     );
@@ -9528,6 +9700,7 @@
                                             {
                                                 patch: patchAt(auto),
                                                 timerFx: timerAt(auto),
+                                                automation: auto || null,
                                             },
                                             ratio,
                                         ),
@@ -9584,6 +9757,7 @@
                                         ),
                                         patch: patchAt(auto),
                                         timerFx: timerAt(auto),
+                                        automation: auto || null,
                                     },
                                     ratio,
                                 );
@@ -9645,7 +9819,7 @@
                 return { loopStartSeconds: start, loopEndSeconds: end };
             }
 
-            function exportSongVgm() {
+            function buildSongVgmExport() {
                 const systemId = normalizeSystem(state.system);
                 if (
                     !window.RetroChips ||
@@ -9658,47 +9832,82 @@
                     alert(
                         "VGM export needs an FM chip. Select GENESIS · YM2612 or ARCADE · YM2151 in the chip system menu, then export again.",
                     );
-                    return;
+                    return null;
                 }
+                const { notes, seconds, blockTimes } = buildSongVgmNotes();
+                if (!notes.length) {
+                    alert(
+                        "This song has no playable notes for VGM export in the current arrangement.",
+                    );
+                    return null;
+                }
+                const loop = resolveVgmLoop(blockTimes);
+                const meta = exportMeta();
+                const systemName =
+                    systemId === "arcade_ym2151"
+                        ? "Arcade / YM2151"
+                        : "Genesis / YM2612 + PSG";
+                const bytes = window.RetroChips.exportVgm({
+                    systemId,
+                    notes,
+                    seconds,
+                    loopStartSeconds: loop.loopStartSeconds,
+                    loopEndSeconds: loop.loopEndSeconds,
+                    gd3: {
+                        title: meta.title,
+                        author: meta.author,
+                        game: "Chiptune Studio",
+                        system: systemName,
+                        date: new Date().toISOString().slice(0, 10),
+                        ripper: "Chiptune Studio",
+                        notes: "Exported by Chiptune Studio",
+                    },
+                });
+                return { bytes, notes, seconds, loop };
+            }
+
+            function exportSongVgm() {
                 try {
-                    const { notes, seconds, blockTimes } = buildSongVgmNotes();
-                    if (!notes.length) {
-                        alert(
-                            "This song has no playable notes for VGM export in the current arrangement.",
-                        );
-                        return;
-                    }
-                    const loop = resolveVgmLoop(blockTimes);
-                    const meta = exportMeta();
-                    const systemName =
-                        systemId === "arcade_ym2151"
-                            ? "Arcade / YM2151"
-                            : "Genesis / YM2612 + PSG";
-                    const bytes = window.RetroChips.exportVgm({
-                        systemId,
-                        notes,
-                        seconds,
-                        loopStartSeconds: loop.loopStartSeconds,
-                        loopEndSeconds: loop.loopEndSeconds,
-                        gd3: {
-                            title: meta.title,
-                            author: meta.author,
-                            game: "Chiptune Studio",
-                            system: systemName,
-                            date: new Date().toISOString().slice(0, 10),
-                            ripper: "Chiptune Studio",
-                            notes: "Exported by Chiptune Studio",
-                        },
-                    });
+                    const pack = buildSongVgmExport();
+                    if (!pack) return;
                     downloadBlobFile(
                         `${exportBaseName()}.vgm`,
-                        new Blob([bytes], { type: "application/octet-stream" }),
+                        new Blob([pack.bytes], { type: "application/octet-stream" }),
                     );
                     setWorkflowStatus(
-                        `VGM EXPORTED · ${notes.length} NOTES · ${seconds.toFixed(1)}S${loop.loopStartSeconds != null ? " · LOOP" : ""} · DAC + GD3`,
+                        `VGM EXPORTED · ${pack.notes.length} NOTES · ${pack.seconds.toFixed(1)}S${pack.loop.loopStartSeconds != null ? " · LOOP" : ""} · DAC + GD3`,
                     );
                 } catch (error) {
                     alert(`VGM export failed: ${error.message}`);
+                }
+            }
+
+            async function gzipBytes(bytes) {
+                if (typeof CompressionStream === "undefined") {
+                    throw new Error(
+                        "This browser cannot gzip files. Export VGM instead.",
+                    );
+                }
+                const stream = new Blob([bytes])
+                    .stream()
+                    .pipeThrough(new CompressionStream("gzip"));
+                return new Uint8Array(await new Response(stream).arrayBuffer());
+            }
+
+            async function exportSongVgz() {
+                try {
+                    const pack = buildSongVgmExport();
+                    if (!pack) return;
+                    const gz = await gzipBytes(pack.bytes);
+                    downloadBlobFile(
+                        `${exportBaseName()}.vgz`,
+                        new Blob([gz], { type: "application/gzip" }),
+                    );
+                    setWorkflowStatus(
+                        `VGZ EXPORTED · ${pack.notes.length} NOTES · ${(gz.length / 1024).toFixed(1)} KB · GZIP`,
+                    );
+                } catch (error) {
+                    alert(`VGZ export failed: ${error.message}`);
                 }
             }
 
@@ -9795,7 +10004,119 @@
                 return encodeStereoWav(left, right, rate);
             }
 
-            function exportSongWav() {
+            function encodePcm16Wav(samples, sampleRate = 44100) {
+                const frames = Math.max(1, Math.floor(samples.length / 2));
+                const bytes = new Uint8Array(44 + frames * 4);
+                const view = new DataView(bytes.buffer);
+                const text = (offset, value) => {
+                    for (let i = 0; i < value.length; i += 1) {
+                        bytes[offset + i] = value.charCodeAt(i);
+                    }
+                };
+                text(0, "RIFF");
+                view.setUint32(4, bytes.length - 8, true);
+                text(8, "WAVE");
+                text(12, "fmt ");
+                view.setUint32(16, 16, true);
+                view.setUint16(20, 1, true);
+                view.setUint16(22, 2, true);
+                view.setUint32(24, sampleRate, true);
+                view.setUint32(28, sampleRate * 4, true);
+                view.setUint16(32, 4, true);
+                view.setUint16(34, 16, true);
+                text(36, "data");
+                view.setUint32(40, frames * 4, true);
+                for (let i = 0; i < frames * 2; i += 1) {
+                    const v = Math.max(-1, Math.min(1, samples[i]));
+                    view.setInt16(
+                        44 + i * 2,
+                        v < 0 ? Math.round(v * 32768) : Math.round(v * 32767),
+                        true,
+                    );
+                }
+                return bytes;
+            }
+
+            // Render notes through the selected system's chip core. SNES, NES,
+            // and Game Boy use their playback cores; the seven retro systems
+            // use RetroChips.renderSongWav. The light fallback stays only as a
+            // safety net when a core module fails to load.
+            async function renderSongWavForSystem(notes, seconds, systemId) {
+                const renderSeconds = Math.min(180, seconds + 0.12);
+                const master = state.spc?.master ?? 0.85;
+                try {
+                    if (
+                        systemId === "nes_2a03" &&
+                        typeof window.NesApu?.renderSongWav === "function"
+                    ) {
+                        return {
+                            bytes: window.NesApu.renderSongWav({
+                                notes,
+                                seconds: renderSeconds,
+                                master,
+                            }),
+                            mode: "CHIP RENDER",
+                        };
+                    }
+                    if (
+                        systemId === "gb_dmg" &&
+                        typeof window.GameBoyApu?.renderSongWav === "function"
+                    ) {
+                        return {
+                            bytes: window.GameBoyApu.renderSongWav({
+                                notes,
+                                seconds: renderSeconds,
+                                master,
+                            }),
+                            mode: "CHIP RENDER",
+                        };
+                    }
+                    if (
+                        systemId === "snes_sdsp" &&
+                        window.SnesOfflineWav &&
+                        typeof window.SpcDspRuntime === "function"
+                    ) {
+                        return {
+                            bytes: await window.SnesOfflineWav.renderSongWav(
+                                notes,
+                                renderSeconds,
+                                {
+                                    master,
+                                    echo: state.spc?.echo,
+                                    adsr: state.spc?.adsr,
+                                    tracks: state.tracks,
+                                    spc: state.spc,
+                                },
+                            ),
+                            mode: "CHIP RENDER",
+                        };
+                    }
+                    if (
+                        window.RetroChips &&
+                        typeof window.RetroChips.renderSongWav === "function" &&
+                        Array.isArray(window.RetroChips.SUPPORTED) &&
+                        window.RetroChips.SUPPORTED.includes(systemId)
+                    ) {
+                        return {
+                            bytes: window.RetroChips.renderSongWav({
+                                systemId,
+                                notes,
+                                seconds: renderSeconds,
+                                master,
+                            }),
+                            mode: "CHIP RENDER",
+                        };
+                    }
+                } catch (error) {
+                    console.warn("Chip WAV render failed, using fallback voices:", error);
+                }
+                return {
+                    bytes: renderFallbackWavBytes(notes, renderSeconds),
+                    mode: "LIGHTWEIGHT VOICES",
+                };
+            }
+
+            async function exportSongWav() {
                 try {
                     const { notes, seconds } = buildSongVgmNotes();
                     if (!notes.length) {
@@ -9805,27 +10126,166 @@
                         return;
                     }
                     const systemId = normalizeSystem(state.system);
-                    const retroSupported =
-                        window.RetroChips &&
-                        typeof window.RetroChips.renderSongWav === "function" &&
-                        Array.isArray(window.RetroChips.SUPPORTED) &&
-                        window.RetroChips.SUPPORTED.includes(systemId);
-                    const bytes = retroSupported
-                        ? window.RetroChips.renderSongWav({
-                              systemId,
-                              notes,
-                              seconds: Math.min(180, seconds + 0.12),
-                          })
-                        : renderFallbackWavBytes(notes, seconds + 0.12);
+                    setWorkflowStatus("RENDERING WAV THROUGH CHIP CORE...");
+                    const { bytes, mode } = await renderSongWavForSystem(
+                        notes,
+                        seconds,
+                        systemId,
+                    );
                     downloadBlobFile(
                         `${exportBaseName()}.wav`,
                         new Blob([bytes], { type: "audio/wav" }),
                     );
                     setWorkflowStatus(
-                        `WAV EXPORTED · ${notes.length} NOTES · ${Math.min(180, seconds + 0.12).toFixed(1)}S${retroSupported ? " · CHIP RENDER" : " · LIGHTWEIGHT VOICES"}`,
+                        `WAV EXPORTED · ${notes.length} NOTES · ${Math.min(180, seconds + 0.12).toFixed(1)}S · ${mode}`,
                     );
                 } catch (error) {
                     alert(`WAV export failed: ${error.message}`);
+                }
+            }
+
+            const ZIP_CRC_TABLE = (() => {
+                const table = new Uint32Array(256);
+                for (let n = 0; n < 256; n += 1) {
+                    let c = n;
+                    for (let k = 0; k < 8; k += 1) {
+                        c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+                    }
+                    table[n] = c >>> 0;
+                }
+                return table;
+            })();
+
+            function zipCrc32(bytes) {
+                let crc = 0xffffffff;
+                for (let i = 0; i < bytes.length; i += 1) {
+                    crc = ZIP_CRC_TABLE[(crc ^ bytes[i]) & 0xff] ^ (crc >>> 8);
+                }
+                return (crc ^ 0xffffffff) >>> 0;
+            }
+
+            // Minimal store-only ZIP writer for WAV stems (no compression).
+            function buildStoredZip(entries) {
+                const encoder = new TextEncoder();
+                const locals = [];
+                const centrals = [];
+                let offset = 0;
+                for (const entry of entries) {
+                    const name = encoder.encode(entry.name);
+                    const data = entry.data instanceof Uint8Array ? entry.data : new Uint8Array(entry.data);
+                    const crc = zipCrc32(data);
+                    const local = new Uint8Array(30 + name.length);
+                    const lv = new DataView(local.buffer);
+                    lv.setUint32(0, 0x04034b50, true);
+                    lv.setUint16(4, 20, true);
+                    lv.setUint16(6, 0x0800, true);
+                    lv.setUint16(8, 0, true);
+                    lv.setUint16(10, 0, true);
+                    lv.setUint16(12, 0, true);
+                    lv.setUint32(14, crc, true);
+                    lv.setUint32(18, data.length, true);
+                    lv.setUint32(22, data.length, true);
+                    lv.setUint16(26, name.length, true);
+                    lv.setUint16(28, 0, true);
+                    local.set(name, 30);
+                    const central = new Uint8Array(46 + name.length);
+                    const cv = new DataView(central.buffer);
+                    cv.setUint32(0, 0x02014b50, true);
+                    cv.setUint16(4, 20, true);
+                    cv.setUint16(6, 20, true);
+                    cv.setUint16(8, 0x0800, true);
+                    cv.setUint16(10, 0, true);
+                    cv.setUint16(12, 0, true);
+                    cv.setUint16(14, 0, true);
+                    cv.setUint32(16, crc, true);
+                    cv.setUint32(20, data.length, true);
+                    cv.setUint32(24, data.length, true);
+                    cv.setUint16(28, name.length, true);
+                    cv.setUint16(30, 0, true);
+                    cv.setUint16(32, 0, true);
+                    cv.setUint16(34, 0, true);
+                    cv.setUint16(36, 0, true);
+                    cv.setUint32(38, 0, true);
+                    cv.setUint32(42, offset, true);
+                    central.set(name, 46);
+                    locals.push(local, data);
+                    centrals.push(central);
+                    offset += local.length + data.length;
+                }
+                const centralSize = centrals.reduce((sum, part) => sum + part.length, 0);
+                const end = new Uint8Array(22);
+                const ev = new DataView(end.buffer);
+                ev.setUint32(0, 0x06054b50, true);
+                ev.setUint16(4, 0, true);
+                ev.setUint16(6, 0, true);
+                ev.setUint16(8, entries.length, true);
+                ev.setUint16(10, entries.length, true);
+                ev.setUint32(12, centralSize, true);
+                ev.setUint32(16, offset, true);
+                ev.setUint16(20, 0, true);
+                const total = offset + centralSize + end.length;
+                const output = new Uint8Array(total);
+                let cursor = 0;
+                for (const part of locals) {
+                    output.set(part, cursor);
+                    cursor += part.length;
+                }
+                for (const part of centrals) {
+                    output.set(part, cursor);
+                    cursor += part.length;
+                }
+                output.set(end, cursor);
+                return output;
+            }
+
+            async function exportSongWavStems() {
+                try {
+                    const { notes, seconds } = buildSongVgmNotes();
+                    if (!notes.length) {
+                        alert(
+                            "This song has no playable notes for stem export in the current arrangement.",
+                        );
+                        return;
+                    }
+                    const systemId = normalizeSystem(state.system);
+                    const order = [];
+                    const names = new Map();
+                    for (const note of notes) {
+                        if (!note.trackId || names.has(note.trackId)) continue;
+                        order.push(note.trackId);
+                        const track = state.tracks.find((item) => item.id === note.trackId);
+                        names.set(note.trackId, track?.name || note.trackId);
+                    }
+                    if (!order.length) {
+                        alert("This song has no tracks to export as stems.");
+                        return;
+                    }
+                    setWorkflowStatus(`RENDERING ${order.length} WAV STEMS...`);
+                    const entries = [];
+                    let mode = "CHIP RENDER";
+                    for (let i = 0; i < order.length; i += 1) {
+                        const trackId = order[i];
+                        const trackNotes = notes.filter((note) => note.trackId === trackId);
+                        const result = await renderSongWavForSystem(trackNotes, seconds, systemId);
+                        mode = result.mode;
+                        const safe = String(names.get(trackId) || "track")
+                            .replace(/[^a-z0-9_-]+/gi, "_")
+                            .replace(/^_+|_+$/g, "") || "track";
+                        entries.push({
+                            name: `${String(i + 1).padStart(2, "0")}_${safe}.wav`,
+                            data: result.bytes,
+                        });
+                    }
+                    const zip = buildStoredZip(entries);
+                    downloadBlobFile(
+                        `${exportBaseName()}-stems.zip`,
+                        new Blob([zip], { type: "application/zip" }),
+                    );
+                    setWorkflowStatus(
+                        `WAV STEMS EXPORTED · ${entries.length} TRACKS · ${mode}`,
+                    );
+                } catch (error) {
+                    alert(`WAV stem export failed: ${error.message}`);
                 }
             }
 
@@ -10899,6 +11359,7 @@
             document.getElementById("btn-close-fm-lab").onclick = () =>
                 document.getElementById("fm-lab-modal").classList.remove("open");
             document.getElementById("btn-export-vgm").onclick = exportSongVgm;
+            document.getElementById("btn-export-vgz").onclick = exportSongVgz;
             for (const chip of ["ym2612", "ym2151"]) {
                 document.getElementById(`fm-lab-chip-${chip}`).onclick = () => {
                     fmLab.chip = chip;
@@ -11086,6 +11547,13 @@
                 midiRecordStep: 0,
                 midiInputId: "",
                 midiInputs: [],
+                midiOutputId: "",
+                midiOutputs: [],
+                midiOutput: null,
+                clockOut: false,
+                clockIn: false,
+                midiClockTimer: null,
+                midiClockTimes: [],
                 liveMod: 1,
                 liveBend: 0,
                 livePedal: false,
@@ -11094,6 +11562,7 @@
             });
             const FM_USER_BANK_KEY = "ghettochip_fm_user_bank_v1";
             const FM_MIDI_BIND_KEY = "ghettochip_fm_midi_learn_v1";
+            const FM_MIDI_OUT_KEY = "ghettochip_fm_midi_out_v1";
             const FM_LAB_ALG_GRAPH = [
                 { incoming: [[], [0], [1], [2]], carriers: [3] },
                 { incoming: [[], [], [0, 1], [2]], carriers: [3] },
@@ -12399,11 +12868,283 @@
                     `DELETED FROM MY BANK · ${String(target?.name || "PATCH").toUpperCase()}`,
                 );
             }
+            function fmLabExportBank() {
+                const bank = fmLabReadBank();
+                const payload = {
+                    format: "ghettochip-fm-bank",
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    patches: bank,
+                };
+                downloadBlobFile(
+                    `${fmLabDefaultProjectName()}-fm-bank.json`,
+                    new Blob([JSON.stringify(payload, null, 2)], {
+                        type: "application/json",
+                    }),
+                );
+                fmLabStatus(
+                    bank.length
+                        ? `BANK EXPORTED · ${bank.length} PATCH${bank.length === 1 ? "" : "ES"} · JSON`
+                        : "BANK IS EMPTY · EXPORTED EMPTY BANK FILE",
+                );
+            }
+            function fmLabImportBankText(text) {
+                const parsed = JSON.parse(text);
+                const source = Array.isArray(parsed)
+                    ? parsed
+                    : Array.isArray(parsed?.patches)
+                      ? parsed.patches
+                      : null;
+                if (!source) {
+                    throw new Error("No patch list found in this file.");
+                }
+                const current = fmLabReadBank();
+                const known = new Set(current.map((item) => item.id));
+                const imported = [];
+                source.forEach((raw, index) => {
+                    if (!raw || typeof raw !== "object" || !raw.patch || typeof raw.patch !== "object") {
+                        return;
+                    }
+                    let id = String(raw.id || `import-${Date.now()}-${index}`);
+                    if (known.has(id)) id = `${id}-${index + 1}`;
+                    known.add(id);
+                    imported.push({
+                        id,
+                        name: String(raw.name || "IMPORTED PATCH").trim().slice(0, 32) || "IMPORTED PATCH",
+                        chip: raw.chip === "ym2151" ? "ym2151" : "ym2612",
+                        timerFx: FM_LAB_TIMER_VALUES.includes(raw.timerFx) ? raw.timerFx : "none",
+                        patch: fmLabNormalize(raw.patch),
+                        created: Number(raw.created) || Date.now(),
+                    });
+                });
+                if (!imported.length) {
+                    throw new Error("No valid patches found in this file.");
+                }
+                const merged = [...imported, ...current];
+                fmLabWriteBank(merged.slice(0, 100));
+                return { imported: imported.length, total: Math.min(100, merged.length) };
+            }
+            function fmLabHandleBankFile(file) {
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        const result = fmLabImportBankText(String(reader.result || ""));
+                        renderFmLab();
+                        fmLabStatus(
+                            `BANK IMPORTED · ${result.imported} PATCH${result.imported === 1 ? "" : "ES"} · ${result.total} IN BANK`,
+                        );
+                    } catch (error) {
+                        fmLabStatus(`BANK IMPORT FAILED · ${error.message}`);
+                    }
+                };
+                reader.onerror = () => fmLabStatus("BANK IMPORT FAILED · FILE READ ERROR");
+                reader.readAsText(file);
+            }
 
             // ---- Live Web MIDI + MIDI learn ----
             function fmLabMidiStatus(text) {
                 const node = document.getElementById("fm-lab-midi-status");
                 if (node) node.textContent = text;
+            }
+            function fmLabClockStatus(text) {
+                const node = document.getElementById("fm-lab-midi-clock-status");
+                if (node) node.textContent = text;
+            }
+            function sendMidiOut(bytes, timestampMs) {
+                const output = fmLab.midiOutput;
+                if (!output || output.state === "closed") return false;
+                try {
+                    if (Number.isFinite(timestampMs)) output.send(bytes, timestampMs);
+                    else output.send(bytes);
+                    return true;
+                } catch (_error) {
+                    return false;
+                }
+            }
+            const MIDI_DRUM_KINDS = [
+                "kick",
+                "snare",
+                "hat",
+                "clap",
+                "shaker",
+                "rim",
+                "tom",
+                "fx",
+            ];
+            function midiOutChannelForTrack(track) {
+                const recipe = window.GhettochipPatchBank?.recipeFor(
+                    track?.soundId || track?.id || "",
+                );
+                if (recipe && MIDI_DRUM_KINDS.includes(recipe.kind)) return 9;
+                const index = Math.max(
+                    0,
+                    state.tracks.findIndex((item) => item.id === track?.id),
+                );
+                const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+                return order[index % order.length];
+            }
+            function midiOutTrigger(track, time, pitchMod = 1, params = {}) {
+                if (!fmLab.midiOutput) return;
+                const recipe = window.GhettochipPatchBank?.recipeFor(
+                    track?.soundId || track?.id || "",
+                );
+                const tone = Number(recipe?.tone) || 220;
+                const automation = params?.automation || null;
+                let ratio = Number(pitchMod) || 1;
+                if (automation && Number.isFinite(Number(automation.pitch))) {
+                    ratio *= Math.pow(2, Number(automation.pitch) / 12);
+                }
+                const freq = Math.max(16, tone * ratio);
+                const note = Math.max(
+                    0,
+                    Math.min(127, Math.round(69 + 12 * Math.log2(freq / 440))),
+                );
+                const velocity = Math.max(
+                    1,
+                    Math.min(127, Math.round((Number(track?.vol ?? 0.7) || 0.7) * 127)),
+                );
+                const channel = midiOutChannelForTrack(track);
+                const stepDuration = 0.25 * (60 / Math.max(20, Number(state.bpm) || 120));
+                const requested = Number(params?.durationSeconds);
+                const sustained = [
+                    "lead",
+                    "bass",
+                    "organ",
+                    "strings",
+                    "brass",
+                    "reed",
+                    "flute",
+                    "pad",
+                ].includes(recipe?.kind);
+                const duration = Math.max(
+                    0.05,
+                    Math.min(
+                        8,
+                        requested > 0
+                            ? requested
+                            : sustained
+                              ? stepDuration * 1.8
+                              : Math.max(0.12, Number(recipe?.duration) || 0.24),
+                    ),
+                );
+                const now = audio ? audio.ctx.currentTime : time;
+                const startAt = performance.now() + Math.max(0, time - now) * 1000 + 4;
+                sendMidiOut([0x90 | channel, note, velocity], startAt);
+                sendMidiOut([0x80 | channel, note, 0], startAt + duration * 1000);
+            }
+            function fmLabAllNotesOff() {
+                if (!fmLab.midiOutput) return;
+                for (let channel = 0; channel < 16; channel += 1) {
+                    sendMidiOut([0xb0 | channel, 120, 0]);
+                    sendMidiOut([0xb0 | channel, 123, 0]);
+                }
+            }
+            function fmLabRenderMidiOutputs() {
+                const select = document.getElementById("fm-lab-midi-output");
+                if (!select) return;
+                const outputs = fmLab.midiOutputs || [];
+                const previous = fmLab.midiOutputId || select.value || "";
+                select.replaceChildren();
+                const none = document.createElement("option");
+                none.value = "";
+                none.textContent = outputs.length
+                    ? "NO MIDI OUTPUT"
+                    : "ENABLE LIVE MIDI FOR OUTPUTS";
+                select.appendChild(none);
+                for (const output of outputs) {
+                    const option = document.createElement("option");
+                    option.value = output.id;
+                    option.textContent = String(
+                        output.name || output.manufacturer || output.id,
+                    ).toUpperCase();
+                    select.appendChild(option);
+                }
+                const valid = outputs.some((output) => output.id === previous);
+                fmLab.midiOutputId = valid ? previous : "";
+                select.value = fmLab.midiOutputId;
+                fmLab.midiOutput = valid
+                    ? outputs.find((output) => output.id === fmLab.midiOutputId)
+                    : null;
+                fmLabClockStatus(
+                    fmLab.midiOutput
+                        ? `MIDI OUT READY · ${String(fmLab.midiOutput.name || "PORT").toUpperCase()}`
+                        : "MIDI OUT OFF · SELECT A PORT",
+                );
+            }
+            function midiClockOutTick() {
+                fmLab.midiClockTimer = null;
+                if (!fmLab.clockOut || fmLab.clockIn || !isPlaying || !fmLab.midiOutput) return;
+                sendMidiOut([0xf8]);
+                const bpm = Math.max(20, Math.min(300, Number(state.bpm) || 120));
+                fmLab.midiClockTimer = window.setTimeout(
+                    midiClockOutTick,
+                    Math.max(2, 60000 / bpm / 24),
+                );
+            }
+            function midiClockOnStart() {
+                if (fmLab.clockIn || !fmLab.midiOutput || !fmLab.clockOut) return;
+                sendMidiOut([0xfa]);
+                if (fmLab.midiClockTimer) window.clearTimeout(fmLab.midiClockTimer);
+                midiClockOutTick();
+            }
+            function midiClockOnStop() {
+                if (fmLab.midiClockTimer) window.clearTimeout(fmLab.midiClockTimer);
+                fmLab.midiClockTimer = null;
+                if (!fmLab.midiOutput) return;
+                fmLabAllNotesOff();
+                if (fmLab.clockOut && !fmLab.clockIn) sendMidiOut([0xfc]);
+            }
+            function midiClockSetButtons() {
+                const outButton = document.getElementById("fm-lab-clock-out");
+                const inButton = document.getElementById("fm-lab-clock-in");
+                if (outButton) {
+                    outButton.textContent = `CLOCK OUT · ${fmLab.clockOut ? "ON" : "OFF"}`;
+                    outButton.setAttribute("aria-pressed", String(fmLab.clockOut));
+                }
+                if (inButton) {
+                    inButton.textContent = `FOLLOW CLOCK · ${fmLab.clockIn ? "ON" : "OFF"}`;
+                    inButton.setAttribute("aria-pressed", String(fmLab.clockIn));
+                }
+            }
+            function fmLabSyncMidiAvailability() {
+                const button = document.getElementById("fm-lab-midi-enable");
+                const output = document.getElementById("fm-lab-midi-output");
+                const record = document.getElementById("fm-lab-midi-record");
+                if (typeof navigator.requestMIDIAccess === "function") {
+                    if (button && button.dataset.midiUnavailable === "1") {
+                        delete button.dataset.midiUnavailable;
+                        button.disabled = false;
+                        button.textContent = fmLab.midiEnabled
+                            ? "LIVE MIDI · ON"
+                            : "LIVE MIDI · OFF";
+                        button.title = "";
+                        if (output) output.disabled = false;
+                        if (record) record.disabled = false;
+                        fmLabRenderMidiOutputs();
+                        fmLabMidiStatus(
+                            fmLab.midiEnabled ? "LIVE MIDI READY" : "LIVE MIDI OFF",
+                        );
+                    }
+                    return;
+                }
+                if (button) {
+                    button.dataset.midiUnavailable = "1";
+                    button.disabled = true;
+                    button.textContent = "WEB MIDI · UNAVAILABLE";
+                    button.title =
+                        "This browser does not offer Web MIDI. Use Chromium or Edge for live MIDI.";
+                }
+                if (output) {
+                    output.disabled = true;
+                    const option = output.querySelector("option");
+                    if (option) option.textContent = "WEB MIDI UNAVAILABLE HERE";
+                }
+                if (record) record.disabled = true;
+                fmLabMidiStatus(
+                    "WEB MIDI NOT SUPPORTED HERE · USE CHROMIUM OR EDGE · NOTES AND EXPORT STILL WORK",
+                );
+                fmLabClockStatus("MIDI OUT NEEDS WEB MIDI");
             }
             function fmLabLoadMidiBindings() {
                 try {
@@ -12600,6 +13341,53 @@
                     return;
                 }
                 const status = event.data[0];
+                if (status >= 0xf8) {
+                    if (!fmLab.clockIn) return;
+                    if (status === 0xf8) {
+                        const now = performance.now();
+                        const times = fmLab.midiClockTimes;
+                        if (times.length && now - times[times.length - 1] > 1200) {
+                            times.length = 0;
+                        }
+                        times.push(now);
+                        if (times.length > 25) times.shift();
+                        if (times.length >= 5) {
+                            let sum = 0;
+                            for (let i = 1; i < times.length; i += 1) {
+                                sum += times[i] - times[i - 1];
+                            }
+                            const average = sum / (times.length - 1);
+                            if (average > 2) {
+                                const bpm = Math.max(
+                                    40,
+                                    Math.min(240, 60000 / (average * 24)),
+                                );
+                                state.bpm = Math.round(bpm * 10) / 10;
+                                const slider = document.getElementById("sl-bpm");
+                                if (slider) {
+                                    slider.value = String(
+                                        Math.max(
+                                            Number(slider.min) || 60,
+                                            Math.min(Number(slider.max) || 200, state.bpm),
+                                        ),
+                                    );
+                                }
+                                const label = document.getElementById("val-bpm");
+                                if (label) label.innerText = String(Math.round(state.bpm));
+                            }
+                        }
+                        return;
+                    }
+                    if (status === 0xfa || status === 0xfb) {
+                        if (!isPlaying) togglePlay();
+                        return;
+                    }
+                    if (status === 0xfc) {
+                        if (isPlaying) togglePlay();
+                        return;
+                    }
+                    return;
+                }
                 const type = status & 0xf0;
                 const data1 = event.data[1] ?? 0;
                 const data2 = event.data[2] ?? 0;
@@ -12693,6 +13481,20 @@
                 const button = document.getElementById("fm-lab-midi-enable");
                 if (fmLab.midiEnabled) {
                     fmLab.midiEnabled = false;
+                    for (const input of fmLab.midiInputs || []) input.onmidimessage = null;
+                    if (fmLab.midiClockTimer) window.clearTimeout(fmLab.midiClockTimer);
+                    fmLab.midiClockTimer = null;
+                    fmLabAllNotesOff();
+                    if (fmLab.clockOut && fmLab.midiOutput && !fmLab.clockIn) {
+                        sendMidiOut([0xfc]);
+                    }
+                    fmLab.midiOutput = null;
+                    fmLab.midiOutputs = [];
+                    fmLab.clockOut = false;
+                    fmLab.clockIn = false;
+                    fmLab.midiClockTimes = [];
+                    fmLabRenderMidiOutputs();
+                    midiClockSetButtons();
                     if (button) button.textContent = "LIVE MIDI · OFF";
                     fmLabMidiStatus("LIVE MIDI OFF");
                     fmLabStatus("LIVE MIDI DISCONNECTED");
@@ -12705,23 +13507,35 @@
                 try {
                     const access = await navigator.requestMIDIAccess();
                     fmLab.midiAccess = access;
-                    const bindInputs = () => {
+                    if (!fmLab.midiOutputId) {
+                        try {
+                            fmLab.midiOutputId =
+                                localStorage.getItem(FM_MIDI_OUT_KEY) || "";
+                        } catch (_error) {}
+                    }
+                    const bindPorts = () => {
                         fmLab.midiInputs = Array.from(access.inputs.values());
                         for (const input of fmLab.midiInputs) {
                             input.onmidimessage = fmLabHandleMidiMessage;
                         }
+                        fmLab.midiOutputs = Array.from(access.outputs.values());
                         fmLabRenderMidiInputs();
+                        fmLabRenderMidiOutputs();
                     };
-                    access.onstatechange = bindInputs;
-                    bindInputs();
+                    access.onstatechange = bindPorts;
+                    bindPorts();
                     fmLab.midiEnabled = true;
                     if (button) button.textContent = "LIVE MIDI · ON";
+                    const inputCount = fmLab.midiInputs.length;
+                    const outputCount = fmLab.midiOutputs.length;
                     fmLabMidiStatus(
-                        fmLab.midiInputs.length
-                            ? `LIVE MIDI READY · ${fmLab.midiInputs.length} INPUT${fmLab.midiInputs.length > 1 ? "S" : ""}`
-                            : "LIVE MIDI READY · CONNECT A CONTROLLER",
+                        inputCount || outputCount
+                            ? `LIVE MIDI READY · ${inputCount} INPUT${inputCount === 1 ? "" : "S"} · ${outputCount} OUTPUT${outputCount === 1 ? "" : "S"}`
+                            : "LIVE MIDI READY · CONNECT A CONTROLLER OR SYNTH",
                     );
-                    fmLabStatus("LIVE MIDI READY · PLAY NOTES OR CLICK L TO LEARN A KNOB");
+                    fmLabStatus(
+                        "LIVE MIDI READY · PLAY NOTES, LEARN A KNOB, OR PICK A MIDI OUTPUT",
+                    );
                 } catch (error) {
                     fmLabMidiStatus(
                         `MIDI ACCESS DENIED · ${String(error?.message || "ERROR").toUpperCase()}`,
@@ -12751,6 +13565,13 @@
             };
             document.getElementById("fm-lab-save-bank").onclick = fmLabSaveToBank;
             document.getElementById("fm-lab-delete-bank").onclick = fmLabDeleteFromBank;
+            document.getElementById("fm-lab-export-bank").onclick = fmLabExportBank;
+            document.getElementById("fm-lab-import-bank").onclick = () =>
+                document.getElementById("fm-lab-bank-upload").click();
+            document.getElementById("fm-lab-bank-upload").onchange = (event) => {
+                fmLabHandleBankFile(event.target.files?.[0]);
+                event.target.value = "";
+            };
             document.getElementById("fm-lab-share").onclick = fmLabSharePatch;
             document.getElementById("fm-lab-midi-enable").onclick = fmLabEnableMidi;
             document.getElementById("fm-lab-midi-input").onchange = (event) => {
@@ -12759,6 +13580,87 @@
                     fmLab.midiInputId
                         ? `INPUT SELECTED · ${event.target.selectedOptions?.[0]?.textContent || "MIDI"}`
                         : "ALL MIDI INPUTS ACTIVE",
+                );
+            };
+            document.getElementById("fm-lab-midi-output").onchange = (event) => {
+                fmLabAllNotesOff();
+                const id = event.target.value || "";
+                fmLab.midiOutputId = id;
+                try {
+                    localStorage.setItem(FM_MIDI_OUT_KEY, id);
+                } catch (_error) {}
+                fmLab.midiOutput =
+                    (fmLab.midiOutputs || []).find((output) => output.id === id) || null;
+                const label = fmLab.midiOutput
+                    ? String(fmLab.midiOutput.name || "PORT").toUpperCase()
+                    : "";
+                fmLabClockStatus(
+                    fmLab.midiOutput
+                        ? `MIDI OUT READY · ${label}`
+                        : "MIDI OUT OFF · SELECT A PORT",
+                );
+                fmLabStatus(fmLab.midiOutput ? `MIDI OUT · ${label}` : "MIDI OUT OFF");
+            };
+            document.getElementById("fm-lab-clock-out").onclick = () => {
+                if (!navigator.requestMIDIAccess || !fmLab.midiEnabled) {
+                    fmLabStatus("ENABLE LIVE MIDI AND SELECT AN OUTPUT FIRST");
+                    return;
+                }
+                if (!fmLab.clockOut) {
+                    if (!fmLab.midiOutput) {
+                        fmLabStatus("SELECT A MIDI OUTPUT FIRST");
+                        fmLabClockStatus("MIDI OUT OFF · SELECT A PORT");
+                        return;
+                    }
+                    fmLab.clockOut = true;
+                    fmLab.clockIn = false;
+                    fmLab.midiClockTimes = [];
+                } else {
+                    fmLab.clockOut = false;
+                    if (fmLab.midiClockTimer) window.clearTimeout(fmLab.midiClockTimer);
+                    fmLab.midiClockTimer = null;
+                    if (fmLab.midiOutput) sendMidiOut([0xfc]);
+                    fmLabAllNotesOff();
+                }
+                midiClockSetButtons();
+                fmLabClockStatus(
+                    fmLab.clockOut
+                        ? "CLOCK OUT ON · START/STOP + 24 PPQN"
+                        : "CLOCK OUT OFF",
+                );
+                fmLabStatus(
+                    fmLab.clockOut
+                        ? "MIDI CLOCK OUT ON · TRANSPORT + 24 PPQN"
+                        : "MIDI CLOCK OUT OFF",
+                );
+                if (fmLab.clockOut && isPlaying) midiClockOnStart();
+            };
+            document.getElementById("fm-lab-clock-in").onclick = () => {
+                if (!navigator.requestMIDIAccess) {
+                    fmLabStatus("WEB MIDI NOT SUPPORTED HERE");
+                    return;
+                }
+                if (!fmLab.midiEnabled) {
+                    fmLabStatus("ENABLE LIVE MIDI FIRST");
+                    return;
+                }
+                fmLab.clockIn = !fmLab.clockIn;
+                if (fmLab.clockIn) {
+                    fmLab.clockOut = false;
+                    if (fmLab.midiClockTimer) window.clearTimeout(fmLab.midiClockTimer);
+                    fmLab.midiClockTimer = null;
+                    fmLab.midiClockTimes = [];
+                }
+                midiClockSetButtons();
+                fmLabClockStatus(
+                    fmLab.clockIn
+                        ? "FOLLOWING MIDI CLOCK · SEND START + F8 FROM YOUR DAW"
+                        : "FOLLOW CLOCK OFF",
+                );
+                fmLabStatus(
+                    fmLab.clockIn
+                        ? "FOLLOWING EXTERNAL MIDI CLOCK AND TRANSPORT"
+                        : "EXTERNAL CLOCK FOLLOW OFF",
                 );
             };
             document.getElementById("fm-lab-midi-record").onclick = () => {
@@ -13383,9 +14285,185 @@
 
             // --- FM AUTOMATION LANES UI ---
             let autoTrackId = null;
+            let autoCurveLane = "op1";
+            let autoCurveView = false;
+            let autoCurveDrag = null;
+            const AUTO_CURVE_PAD = { left: 58, right: 18, top: 20, bottom: 26 };
             function autoStatus(message) {
                 const node = document.getElementById("auto-status");
                 if (node) node.textContent = message;
+            }
+            function autoCurveLaneDef() {
+                return FM_AUTO_LANES.find((lane) => lane.key === autoCurveLane) || FM_AUTO_LANES[0];
+            }
+            function autoCurveGeometry(canvas) {
+                const plotW = Math.max(1, canvas.width - AUTO_CURVE_PAD.left - AUTO_CURVE_PAD.right);
+                const plotH = Math.max(1, canvas.height - AUTO_CURVE_PAD.top - AUTO_CURVE_PAD.bottom);
+                return { plotW, plotH };
+            }
+            function autoCurvePoint(event, canvas, steps, levels) {
+                const rect = canvas.getBoundingClientRect();
+                const x = (event.clientX - rect.left) * (canvas.width / Math.max(1, rect.width));
+                const y = (event.clientY - rect.top) * (canvas.height / Math.max(1, rect.height));
+                const { plotW, plotH } = autoCurveGeometry(canvas);
+                const step = Math.max(
+                    0,
+                    Math.min(
+                        steps - 1,
+                        Math.round(((x - AUTO_CURVE_PAD.left) / plotW) * (steps - 1)),
+                    ),
+                );
+                const t = Math.max(
+                    0,
+                    Math.min(1, 1 - (y - AUTO_CURVE_PAD.top) / plotH),
+                );
+                const level = Math.round(t * (levels.length - 1));
+                return { step, level };
+            }
+            function autoCurveStatus(lane, step, value) {
+                autoStatus(
+                    `${lane.label} · STEP ${step + 1} · ${value == null ? "OFF" : lane.fmt(value)}`,
+                );
+            }
+            function drawAutoCurve() {
+                const canvas = document.getElementById("auto-curve");
+                const track = state.tracks.find((t) => t.id === autoTrackId);
+                if (!canvas || !track) return;
+                const ctx = canvas.getContext("2d");
+                if (!ctx) return;
+                const lane = autoCurveLaneDef();
+                const levels = lane.values.slice(1);
+                const steps = Math.max(
+                    1,
+                    state.patterns?.[currentPattern]?.[track.id]?.length || TOTAL_STEPS,
+                );
+                const store = getAutomationStore(currentPattern, track.id);
+                const width = canvas.width;
+                const height = canvas.height;
+                const { plotW, plotH } = autoCurveGeometry(canvas);
+                const xFor = (step) =>
+                    AUTO_CURVE_PAD.left +
+                    (steps === 1 ? 0 : (step / (steps - 1)) * plotW);
+                const yFor = (level) =>
+                    AUTO_CURVE_PAD.top +
+                    (1 - (levels.length === 1 ? 0 : level / (levels.length - 1))) * plotH;
+                ctx.clearRect(0, 0, width, height);
+                ctx.lineWidth = 1;
+                ctx.strokeStyle = "rgba(255,255,255,0.09)";
+                for (let idx = 0; idx < levels.length; idx += 1) {
+                    const y = yFor(idx);
+                    ctx.beginPath();
+                    ctx.moveTo(AUTO_CURVE_PAD.left, y);
+                    ctx.lineTo(width - AUTO_CURVE_PAD.right, y);
+                    ctx.stroke();
+                }
+                ctx.strokeStyle = "rgba(255,255,255,0.05)";
+                for (let step = 0; step < steps; step += 4) {
+                    const x = xFor(step);
+                    ctx.beginPath();
+                    ctx.moveTo(x, AUTO_CURVE_PAD.top);
+                    ctx.lineTo(x, AUTO_CURVE_PAD.top + plotH);
+                    ctx.stroke();
+                }
+                ctx.fillStyle = "rgba(255,255,255,0.65)";
+                ctx.font = "10px monospace";
+                ctx.fillText(lane.label, 6, 12);
+                ctx.fillStyle = "rgba(255,255,255,0.45)";
+                ctx.font = "9px monospace";
+                ctx.fillText(lane.fmt(levels[levels.length - 1]), 6, AUTO_CURVE_PAD.top + 4);
+                ctx.fillText(lane.fmt(levels[0]), 6, AUTO_CURVE_PAD.top + plotH + 4);
+                for (let step = 0; step < steps; step += 8) {
+                    ctx.fillText(String(step + 1), xFor(step) - 5, height - 8);
+                }
+                const points = [];
+                for (let step = 0; step < steps; step += 1) {
+                    const value = store[lane.key][step];
+                    if (value == null) continue;
+                    const level = levels.indexOf(value);
+                    if (level < 0) continue;
+                    points.push({ step, value, x: xFor(step), y: yFor(level) });
+                }
+                if (points.length > 1) {
+                    ctx.strokeStyle = "rgba(0,229,255,0.7)";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(points[0].x, points[0].y);
+                    for (let i = 1; i < points.length; i += 1) {
+                        ctx.lineTo(points[i].x, points[i - 1].y);
+                        ctx.lineTo(points[i].x, points[i].y);
+                    }
+                    ctx.stroke();
+                }
+                for (const point of points) {
+                    ctx.fillStyle = lane.key === "timer" ? "#ffd600" : "#00e5ff";
+                    ctx.beginPath();
+                    ctx.arc(point.x, point.y, 4.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = "#04121a";
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                }
+            }
+            function autoCurvePointerDown(event) {
+                const canvas = document.getElementById("auto-curve");
+                const track = state.tracks.find((t) => t.id === autoTrackId);
+                if (!canvas || !track) return;
+                const lane = autoCurveLaneDef();
+                const levels = lane.values.slice(1);
+                const steps = Math.max(
+                    1,
+                    state.patterns?.[currentPattern]?.[track.id]?.length || TOTAL_STEPS,
+                );
+                const store = getAutomationStore(currentPattern, track.id);
+                const point = autoCurvePoint(event, canvas, steps, levels);
+                event.preventDefault();
+                if (event.button === 2) {
+                    store[lane.key][point.step] = null;
+                    renderAutoModal();
+                    autoCurveStatus(lane, point.step, null);
+                    autoStatus(`${lane.label} · STEP ${point.step + 1} CLEARED`);
+                    return;
+                }
+                if (store[lane.key][point.step] == null) {
+                    store[lane.key][point.step] = levels[point.level];
+                }
+                autoCurveDrag = { step: point.step, pointerId: event.pointerId, lane: lane.key };
+                try {
+                    canvas.setPointerCapture(event.pointerId);
+                } catch (_error) {}
+                renderAutoModal();
+                autoCurveStatus(lane, point.step, store[lane.key][point.step]);
+                setWorkflowStatus(
+                    `AUTOMATION · ${String(track.name || track.id).toUpperCase()} · ${lane.label} STEP ${point.step + 1}`,
+                );
+            }
+            function autoCurvePointerMove(event) {
+                if (!autoCurveDrag) return;
+                const canvas = document.getElementById("auto-curve");
+                const track = state.tracks.find((t) => t.id === autoTrackId);
+                if (!canvas || !track) return;
+                const lane = autoCurveLaneDef();
+                const levels = lane.values.slice(1);
+                const steps = Math.max(
+                    1,
+                    state.patterns?.[currentPattern]?.[track.id]?.length || TOTAL_STEPS,
+                );
+                const store = getAutomationStore(currentPattern, track.id);
+                const point = autoCurvePoint(event, canvas, steps, levels);
+                const step = autoCurveDrag.step;
+                const value = levels[point.level];
+                if (store[lane.key][step] === value) return;
+                store[lane.key][step] = value;
+                drawAutoCurve();
+                autoCurveStatus(lane, step, value);
+            }
+            function autoCurvePointerUp(event) {
+                if (!autoCurveDrag) return;
+                const canvas = document.getElementById("auto-curve");
+                try {
+                    canvas?.releasePointerCapture(event.pointerId);
+                } catch (_error) {}
+                autoCurveDrag = null;
             }
             function autoCycleValue(lane, current) {
                 const index = lane.values.findIndex((value) => value === current);
@@ -13402,7 +14480,7 @@
                     return;
                 }
                 if (title) {
-                    title.textContent = `FM AUTOMATION LANES · ${String(track.name || track.id).toUpperCase()} · PATTERN ${currentPattern + 1}`;
+                    title.textContent = `AUTOMATION LANES · ${String(track.name || track.id).toUpperCase()} · PATTERN ${currentPattern + 1}`;
                 }
                 const store = getAutomationStore(currentPattern, track.id);
                 const steps = Math.max(
@@ -13410,7 +14488,32 @@
                     state.patterns?.[currentPattern]?.[track.id]?.length ||
                         TOTAL_STEPS,
                 );
+                const laneSelect = document.getElementById("auto-curve-lane");
+                if (laneSelect) {
+                    if (laneSelect.options.length !== FM_AUTO_LANES.length) {
+                        laneSelect.replaceChildren();
+                        for (const lane of FM_AUTO_LANES) {
+                            const option = document.createElement("option");
+                            option.value = lane.key;
+                            option.textContent = lane.label;
+                            laneSelect.appendChild(option);
+                        }
+                    }
+                    if (!FM_AUTO_LANES.some((lane) => lane.key === autoCurveLane)) {
+                        autoCurveLane = FM_AUTO_LANES[0].key;
+                    }
+                    laneSelect.value = autoCurveLane;
+                }
+                const viewToggle = document.getElementById("auto-view-toggle");
+                if (viewToggle) {
+                    viewToggle.textContent = autoCurveView ? "GRID VIEW" : "CURVE VIEW";
+                    viewToggle.setAttribute("aria-pressed", String(autoCurveView));
+                }
+                const curveCanvas = document.getElementById("auto-curve");
+                if (curveCanvas) curveCanvas.hidden = !autoCurveView;
+                lanes.hidden = autoCurveView;
                 lanes.replaceChildren();
+                if (!autoCurveView) {
                 for (const lane of FM_AUTO_LANES) {
                     const row = document.createElement("div");
                     row.className = "auto-lane-row";
@@ -13457,6 +14560,8 @@
                     row.append(label, cells);
                     lanes.appendChild(row);
                 }
+                }
+                if (autoCurveView) drawAutoCurve();
             }
             function openAutoModal(trackId) {
                 autoTrackId =
@@ -13466,7 +14571,39 @@
                 document.getElementById("auto-modal").classList.add("open");
                 renderAutoModal();
                 autoStatus(
-                    "CLICK A STEP TO CYCLE ITS VALUE · RIGHT-CLICK TO CLEAR · LANES SOUND ON YM2612 / YM2151",
+                    "CLICK A STEP TO CYCLE ITS VALUE · RIGHT-CLICK TO CLEAR · CURVE VIEW DRAGS POINTS",
+                );
+            }
+            const autoLaneSelect = document.getElementById("auto-curve-lane");
+            if (autoLaneSelect) {
+                autoLaneSelect.onchange = (event) => {
+                    autoCurveLane = event.target.value;
+                    renderAutoModal();
+                    autoStatus(
+                        `CURVE LANE · ${autoCurveLaneDef().label}`,
+                    );
+                };
+            }
+            const autoViewToggle = document.getElementById("auto-view-toggle");
+            if (autoViewToggle) {
+                autoViewToggle.onclick = () => {
+                    autoCurveView = !autoCurveView;
+                    renderAutoModal();
+                    autoStatus(
+                        autoCurveView
+                            ? `CURVE VIEW · ${autoCurveLaneDef().label} · DRAG POINTS UP OR DOWN`
+                            : "GRID VIEW · CLICK TO CYCLE · RIGHT-CLICK TO CLEAR",
+                    );
+                };
+            }
+            const autoCurveCanvas = document.getElementById("auto-curve");
+            if (autoCurveCanvas) {
+                autoCurveCanvas.addEventListener("pointerdown", autoCurvePointerDown);
+                autoCurveCanvas.addEventListener("pointermove", autoCurvePointerMove);
+                autoCurveCanvas.addEventListener("pointerup", autoCurvePointerUp);
+                autoCurveCanvas.addEventListener("pointercancel", autoCurvePointerUp);
+                autoCurveCanvas.addEventListener("contextmenu", (event) =>
+                    event.preventDefault(),
                 );
             }
             document.getElementById("btn-close-auto").onclick = () =>
@@ -13523,6 +14660,7 @@
                 };
             });
             document.getElementById("btn-export-wav").onclick = exportSongWav;
+            document.getElementById("btn-export-stems").onclick = exportSongWavStems;
             document.getElementById("btn-export-midi").onclick = exportSongMidi;
 
             // --- RECORDING & EXPORT ---
@@ -13800,6 +14938,141 @@
                 reader.readAsText(e.target.files[0]);
             };
 
+            // ---- Autosave + recovery ----------------------------------------
+            const AUTOSAVE_KEY = "ghettochip_studio_autosave_v1";
+            let autosaveLast = null;
+            let autosaveReady = false;
+            let autosavePaused = false;
+            let autosaveWarned = false;
+
+            function autosaveAllowed() {
+                return (
+                    !window.location.pathname.startsWith("/beat/") &&
+                    !document.body.classList.contains("public-playback") &&
+                    !publicBeat
+                );
+            }
+
+            function cleanAutosaveState() {
+                const project = JSON.parse(JSON.stringify(state));
+                delete project.customSamples;
+                return project;
+            }
+
+            function runAutosave(force = false) {
+                if (!autosaveReady || autosavePaused || !autosaveAllowed()) return;
+                try {
+                    const project = cleanAutosaveState();
+                    const json = JSON.stringify(project);
+                    if (!force && json === autosaveLast) return;
+                    autosaveLast = json;
+                    localStorage.setItem(
+                        AUTOSAVE_KEY,
+                        JSON.stringify({ version: 1, savedAt: Date.now(), project }),
+                    );
+                } catch (error) {
+                    if (!autosaveWarned) {
+                        autosaveWarned = true;
+                        console.warn("Autosave unavailable:", error);
+                    }
+                }
+            }
+
+            function restoreAutosaveProject(project) {
+                state = JSON.parse(JSON.stringify(project));
+                customAudioBuffers = {};
+                applyProjectToUi();
+                document.getElementById("note-key").value = state.noteSettings.key || 0;
+                document.getElementById("note-scale").value = state.noteSettings.scale || "chromatic";
+                if (audio) {
+                    audio.updateFX();
+                    audio.updateSpcSettings();
+                    state.tracks.forEach((track) => {
+                        audio.updateMix(track.id, "vol", track.vol);
+                        audio.updateMix(track.id, "pan", track.pan);
+                    });
+                }
+                state.tracks.forEach((track) => {
+                    if (!track.sampleRef && String(track.id || "").startsWith("custom_")) {
+                        track.sampleRef = track.id;
+                    }
+                    track.sampleNeedsRepair = Boolean(
+                        track.sampleRef && !customAudioBuffers[track.sampleRef],
+                    );
+                });
+                renderTimeline();
+                renderRack();
+            }
+
+            function autosaveAgeLabel(savedAt) {
+                if (!savedAt) return "LAST SESSION";
+                const seconds = Math.max(0, Math.round((Date.now() - savedAt) / 1000));
+                if (seconds < 60) return "JUST NOW";
+                if (seconds < 3600) return `${Math.round(seconds / 60)} MIN AGO`;
+                if (seconds < 86400) return `${Math.round(seconds / 3600)} H AGO`;
+                return new Date(savedAt).toLocaleDateString();
+            }
+
+            function showAutosaveBanner(project, savedAt) {
+                const banner = document.getElementById("autosave-banner");
+                const copy = document.getElementById("autosave-banner-text");
+                if (!banner || !copy) return;
+                autosavePaused = true;
+                copy.textContent = `SAVED ${autosaveAgeLabel(savedAt)} · NOTES AND SETTINGS ONLY (LOADED AUDIO SAMPLES ARE NOT INCLUDED)`;
+                banner.classList.add("open");
+                document.getElementById("autosave-restore").onclick = () => {
+                    restoreAutosaveProject(project);
+                    banner.classList.remove("open");
+                    autosavePaused = false;
+                    autosaveLast = null;
+                    setWorkflowStatus("AUTOSAVE RESTORED");
+                    runAutosave(true);
+                };
+                document.getElementById("autosave-dismiss").onclick = () => {
+                    banner.classList.remove("open");
+                    autosavePaused = false;
+                    autosaveLast = null;
+                    setWorkflowStatus("AUTOSAVE DISMISSED · NEW EDITS WILL AUTOSAVE");
+                    runAutosave(true);
+                };
+            }
+
+            function initAutosave() {
+                autosaveReady = true;
+                if (autosaveAllowed()) {
+                    try {
+                        const raw = localStorage.getItem(AUTOSAVE_KEY);
+                        if (raw) {
+                            const saved = JSON.parse(raw);
+                            const project = saved?.project;
+                            if (
+                                project &&
+                                Array.isArray(project.tracks) &&
+                                Array.isArray(project.patterns) &&
+                                project.tracks.length
+                            ) {
+                                const currentJson = JSON.stringify(cleanAutosaveState());
+                                const savedJson = JSON.stringify(project);
+                                if (savedJson !== currentJson) {
+                                    showAutosaveBanner(project, Number(saved.savedAt) || 0);
+                                } else {
+                                    autosaveLast = currentJson;
+                                }
+                            }
+                        }
+                    } catch (error) {
+                        console.warn("Autosave read failed:", error);
+                    }
+                }
+                if (autosaveAllowed()) {
+                    window.setInterval(() => runAutosave(), 2000);
+                    window.addEventListener("pagehide", () => runAutosave());
+                    document.addEventListener("visibilitychange", () => {
+                        if (document.visibilityState === "hidden") runAutosave();
+                    });
+                }
+            }
+
             const bootSystem = new URLSearchParams(window.location.search).get(
                 "system",
             );
@@ -13823,6 +15096,21 @@
                 alert(error.message);
                 window.history.replaceState({}, "", "/studio/");
             });
+            initAutosave();
+            fmLabSyncMidiAvailability();
+            if (
+                "serviceWorker" in navigator &&
+                (window.location.protocol === "https:" ||
+                    window.location.protocol === "http:")
+            ) {
+                window.addEventListener("load", () => {
+                    navigator.serviceWorker
+                        .register("/studio/sw.js", { scope: "/studio/" })
+                        .catch((error) =>
+                            console.warn("Offline studio cache unavailable:", error),
+                        );
+                });
+            }
             document.addEventListener(
                 "pointermove",
                 (event) => {

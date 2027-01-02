@@ -68,6 +68,15 @@ The Super Nintendo option in the switcher uses the existing WASM S-DSP path
 The other six chip systems use the original cores described in
 `RETRO_CHIPS.md`.
 
+## Offline WAV export
+
+`NesApu.renderSongWav({ notes, seconds, master })` renders a song without a
+browser audio context. It creates four `NesApu` cores and reuses the live
+`NesApuPool` methods (`applyEvent`, `allocateChannel`, `programNote`), so the
+same channel allocation, register writes, envelopes and mixer produce the
+44.1 kHz, 16-bit stereo WAV that users hear during playback. The output length
+is at least the requested seconds and can include a short release tail.
+
 ## Not modeled
 
 The emulator focuses on register-level audio behavior used for music

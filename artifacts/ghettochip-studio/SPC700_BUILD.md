@@ -21,6 +21,21 @@ healthy instance. The larger library and the DLC catalog use the same
 deterministic patch recipes through browser audio buffers, which keeps long
 decays without exhausting a finite RAM budget.
 
+## Offline WAV renderer
+
+`public/snes-offline-wav.js` drives the same `SpcDspRuntime` WebAssembly core
+for WAV export. It runs two eight-voice buses to match the live pool, encodes
+procedural patches and custom samples to BRR, installs them in APU RAM, and
+writes the same voice registers, ADSR settings, master volume and echo as live
+playback. Key-on and key-off bits are held for 2 ms so same-time notes start
+together and later notes retrigger. The mixer output is resampled to 44.1 kHz
+and written as 16-bit stereo WAV.
+
+The S-DSP global register addresses were corrected to the hardware map:
+`EFB $0D`, `PMON $1D`, `NON $2D`, `EON $3D`, `DIR $4D`, `ESA $5D`, `EDL $6D`,
+`FLG $6C`. Older builds used addresses shifted by `$10`, which broke the
+sample directory, echo, noise and pitch-modulation setup.
+
 ## Source availability
 
 The compiled module in this repository has **no accompanying source tree**. The

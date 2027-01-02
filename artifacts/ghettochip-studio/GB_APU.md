@@ -60,6 +60,16 @@ path (`SPC700_BUILD.md`). The NES option uses the original 2A03 APU core
 described in `NES_APU.md`. The other six chip systems use the original cores
 described in `RETRO_CHIPS.md`.
 
+## Offline WAV export
+
+`GameBoyApu.renderSongWav({ notes, seconds, master })` renders a song without
+a browser audio context. It creates four `GbApu` cores and reuses the live
+`GbApuPool` methods (`applyEvent`, `allocateChannel`, `programNote`), so the
+same channel allocation, register writes, envelopes, sweep, wave RAM and mixer
+produce the 44.1 kHz, 16-bit stereo WAV that users hear during playback. The
+output length is at least the requested seconds and can include a short
+release tail.
+
 ## Not modeled
 
 The emulator focuses on the audio register behavior used for music playback.

@@ -131,7 +131,13 @@ single instruments still export as `.fmjson` or YM2612 `.tfi` files.
 auditions the current patch with mod wheel (CC1), sustain (CC64) and pitch bend
 expression. RECORD TAKE writes played notes into the current pattern as MIDI
 events with their expression. MIDI learn arms any operator or global control
-and binds the next incoming CC; bindings are kept in `localStorage`.
+and binds the next incoming CC; bindings are kept in `localStorage`. Live MIDI
+also drives a MIDI output port: played and sequenced notes go out with drums
+on channel 10 (MIDI channel 9) and melodic tracks on the other channels.
+CLOCK OUT sends MIDI real-time start, stop and 24 PPQN clock messages while
+the song plays. FOLLOW CLOCK reads incoming clock pulses to set the tempo and
+follows incoming start, continue and stop messages. Browsers without Web MIDI
+show `WEB MIDI NOT SUPPORTED HERE` and keep notes and exports working.
 
 **Sample Lab** turns the YM2612 DAC into a small sample workstation. Load a
 WAV, MP3, OGG, FLAC and other audio file through the file picker or by dropping
@@ -140,26 +146,44 @@ trim, loop points, normalize, gain and audible audition. The waveform view
 shows trim and loop regions. Genesis playback and VGM export use the prepared
 sample through the DAC.
 
-**FM automation lanes** change feedback, algorithm, LFO depth, OP1 level and
-timer FX per step. Open the lanes from a track's `AUTO` button or the channel
-FX panel. Click a step to cycle its value and right-click to clear it. The
-automation applies to live playback, step previews, project saves and VGM
-export.
+**FM automation lanes** change feedback, algorithm, LFO depth, OP1 level,
+OP2/OP3/OP4 levels, pitch, pan and timer FX per step. Open the lanes from a
+track's `AUTO` button or the channel FX panel. Click a step to cycle its value,
+right-click to clear it, or switch to the curve view to drag points on a graph.
+The automation applies to live playback, step previews, project saves, WAV
+exports, stems and VGM export.
 
-The Settings panel exports the arrangement in three formats:
+The Settings panel exports the arrangement in four formats:
 
 - **VGM 1.71** for Genesis YM2612 + SN76489 or Arcade YM2151. Genesis VGM files
-  include FM and PSG register writes plus a 44.1 kHz 8-bit mono DAC/PCM data
-  block for drums and custom samples. The header can carry a loop point
-  (inclusive block numbers, single-block loops allowed) and GD3 tags for title,
-  author, system and date.
-- **WAV**: offline 16-bit stereo 44.1 kHz render of the whole song, faster than
-  real time. `RetroChips.renderSongWav` renders the seven retro chip systems;
-  SNES S-DSP, NES 2A03 and Game Boy DMG use a lightweight offline fallback
-  voice mix because their playback uses separate browser cores.
+  include FM and PSG register writes plus 44.1 kHz 8-bit mono DAC/PCM data
+  blocks for drums and custom samples. Long samples are split into multiple
+  32 KiB type-0 data blocks. The header can carry a loop point (inclusive
+  block numbers, single-block loops allowed) and GD3 tags for title, author,
+system and date. **VGZ** writes the same VGM stream compressed with gzip
+  (`CompressionStream` in the browser).
+- **WAV**: offline 16-bit stereo 44.1 kHz render of the whole song through the
+  same chip cores used for playback. `RetroChips.renderSongWav` renders the
+  seven retro systems, `NesApu.renderSongWav` uses the NES pool classes,
+  `GameBoyApu.renderSongWav` uses the DMG pool classes, and
+  `SnesOfflineWav.renderSongWav` drives the S-DSP WebAssembly core with the
+  same BRR sample setup, voices, master volume and echo as live playback. The
+  old lightweight voices stay only as a fallback when a core module fails to
+  load.
+- **WAV stems**: one aligned WAV per track, packed into a store-only ZIP file.
+  Every stem uses the same start time and total length so it drops straight
+  into a DAW.
 - **MIDI** via `public/midi-export.js`: SMF format 1 with separate tracks,
   tempo map, program changes, pan/volume, per-note mod wheel (CC1), sustain
   (CC64) and pitch bend, with drums on channel 9.
+
+**Autosave and recovery** stores the working project in browser
+`localStorage` every two seconds and when the page is hidden or closed. After
+a reload the studio shows a recovery banner with RESTORE and DISMISS actions.
+Custom audio samples are not stored in the autosave. **Patch bank files** let
+users export the FM user bank as JSON and import it on another device. The
+studio is also an installable offline web app: `public/studio/manifest.webmanifest`
+and `public/studio/sw.js` cache the page, chip modules and S-DSP files.
 
 FM Lab and Sample Lab use focus-visible styles, readable `aria-label`s and
 responsive layouts down to phone widths.
@@ -175,10 +199,17 @@ the studio maps catalog aliases such as `gameboy_lr35902` to its internal
 LFO depth/rate ordering, timer and CSM paths, VGM output, WAV output and share
 codes. It also compares four rendered FM fingerprints against
 `tests/golden-fm.json` with a 3% tolerance so future changes cannot drift
-silently. `tests/midi-export.test.cjs` checks the MIDI writer, and
-`tests/studio-browser.test.cjs` runs the studio in real Chromium (native form
-controls, FM Lab, Sample Lab, automation, VGM/WAV/MIDI downloads, keyboard
-focus and a 390 px mobile viewport). `tests/profile-fm.cjs` prints CPU timings
+silently. `tests/midi-export.test.cjs` checks the MIDI writer.
+`tests/vgm-decode.test.cjs` decodes VGM files with an independent decoder and
+checks headers, waits, loop points, GD3 tags and multi-block PCM data.
+`tests/systems-wav.test.cjs` compares WAV renders from all ten systems
+against `tests/golden-systems.json`, checks live-core versus WAV pitch and
+loudness for the seven retro systems, and decodes exported Genesis and Arcade
+VGM streams to confirm pitch and timing. `tests/studio-browser.test.cjs` runs
+the studio in Chromium, Firefox and WebKit in CI (native form controls, FM
+Lab, Sample Lab, automation, VGM/VGZ/WAV/MIDI downloads, stems, autosave,
+patch bank files, keyboard focus and a 390 px mobile viewport).
+`tests/profile-fm.cjs` prints CPU timings
 for the FM cores and offline renderer; on the development container a
 six-voice YM2612 second renders in about 110 ms (roughly 9× real time), the
 DAC loop in about 15 ms, an eight-voice YM2151 second in about 100 ms, and a
@@ -204,9 +235,10 @@ complete chips. They do not model:
 - FM timer interrupts are delivered through the optional callback and status
   flags only; the studio does not wire timer interrupts to a CPU;
 - multi-bank or multi-chip VGM files, or ROM sample banks: VGM export uses one
-  chip core, one DAC data block at a time and simple start/end loop points;
-- sample-accurate playback of SNES / NES / Game Boy WAV exports (those use a
-  lightweight fallback synth instead of the separate browser cores);
+  chip core and simple start/end loop points;
+- moving live synthesis and scheduling fully off the browser main thread for
+  every system, or measured audio/UI smoothness on low-end phones (the pool
+  renderers still schedule ahead from a timer on the main page thread);
 - POKEY 16-bit joined channels, 9-bit baud-mode details, or two-tone mode;
 - HuC6280 direct D/A mode and exact shared waveform-RAM behavior;
 - expansion audio, ROM playback, or copyrighted sound data.

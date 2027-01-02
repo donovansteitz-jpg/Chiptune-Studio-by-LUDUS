@@ -10,6 +10,8 @@
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "test:fm": "node artifacts/ghettochip-studio/tests/fm-engine.test.cjs && node artifacts/ghettochip-studio/tests/midi-export.test.cjs",
     "test:midi": "node artifacts/ghettochip-studio/tests/midi-export.test.cjs",
+    "test:vgm": "node artifacts/ghettochip-studio/tests/vgm-decode.test.cjs",
+    "test:systems": "node artifacts/ghettochip-studio/tests/systems-wav.test.cjs",
     "test:browser": "node artifacts/ghettochip-studio/tests/studio-browser.test.cjs",
     "profile:fm": "node artifacts/ghettochip-studio/tests/profile-fm.cjs"
   },

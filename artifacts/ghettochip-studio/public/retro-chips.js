@@ -4748,18 +4748,24 @@
             }
         };
         if (pcmBytes.length) {
-            const size = pcmBytes.length;
-            data.push(
-                0x67,
-                0x66,
-                0x00,
-                size & 0xff,
-                (size >> 8) & 0xff,
-                (size >> 16) & 0xff,
-                (size >> 24) & 0xff,
-            );
-            for (let i = 0; i < pcmBytes.length; i += 1) {
-                data.push(pcmBytes[i] & 0xff);
+            // Split long DAC streams into standard data blocks. VGM players
+            // concatenate blocks of the same type into one PCM data bank, and
+            // smaller blocks keep third-party players with size caps happy.
+            const blockLimit = 0x8000;
+            for (let offset = 0; offset < pcmBytes.length; offset += blockLimit) {
+                const size = Math.min(blockLimit, pcmBytes.length - offset);
+                data.push(
+                    0x67,
+                    0x66,
+                    0x00,
+                    size & 0xff,
+                    (size >> 8) & 0xff,
+                    (size >> 16) & 0xff,
+                    (size >> 24) & 0xff,
+                );
+                for (let i = 0; i < size; i += 1) {
+                    data.push(pcmBytes[offset + i] & 0xff);
+                }
             }
         }
         const chipEvents = logs.map((log) => {
@@ -5165,8 +5171,9 @@
             cursor += count;
         }
         // Master level and clamp.
+        const master = clamp(Number(options.master ?? 0.85), 0, 1);
         for (let i = 0; i < mix.length; i += 1) {
-            mix[i] = clamp(mix[i] * 0.85, -1, 1);
+            mix[i] = clamp(mix[i] * master, -1, 1);
         }
         const targetRate = clamp(Number(options.sampleRate) || outRate, 8000, 96000);
         const finalMix =

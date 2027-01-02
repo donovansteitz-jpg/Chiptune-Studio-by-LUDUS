@@ -3,21 +3,19 @@ name: FM engine tests
 on:
   push:
     paths:
-      - "artifacts/ghettochip-studio/public/retro-chips.js"
-      - "artifacts/ghettochip-studio/public/midi-import.js"
-      - "artifacts/ghettochip-studio/public/midi-export.js"
-      - "artifacts/ghettochip-studio/public/studio/index.html"
+      - "artifacts/ghettochip-studio/public/**"
       - "artifacts/ghettochip-studio/tests/**"
       - ".github/workflows/test-fm-engine.yml"
   pull_request:
     paths:
-      - "artifacts/ghettochip-studio/public/retro-chips.js"
-      - "artifacts/ghettochip-studio/public/midi-import.js"
-      - "artifacts/ghettochip-studio/public/midi-export.js"
-      - "artifacts/ghettochip-studio/public/studio/index.html"
+      - "artifacts/ghettochip-studio/public/**"
       - "artifacts/ghettochip-studio/tests/**"
       - ".github/workflows/test-fm-engine.yml"
   workflow_dispatch:
+
+concurrency:
+  group: fm-engine-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   fm-engine:
@@ -36,9 +34,19 @@ jobs:
       - name: Run MIDI export tests
         run: node artifacts/ghettochip-studio/tests/midi-export.test.cjs
 
+      - name: Run VGM decoder tests
+        run: node artifacts/ghettochip-studio/tests/vgm-decode.test.cjs
+
+      - name: Run golden WAV tests for all ten systems
+        run: node artifacts/ghettochip-studio/tests/systems-wav.test.cjs
+
   studio-browser:
-    name: Studio browser checks
+    name: Studio browser checks (${{ matrix.browser }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@v4
 
@@ -51,11 +59,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pw"
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock playwright@1.49.1
 
-      - name: Install Chromium
+      - name: Install ${{ matrix.browser }}
         run: |
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps ${{ matrix.browser }}
 
       - name: Run real-browser studio checks
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
         run: node artifacts/ghettochip-studio/tests/studio-browser.test.cjs

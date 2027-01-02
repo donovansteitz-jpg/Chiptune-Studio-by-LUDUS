@@ -1284,6 +1284,150 @@
         }
     }
 
+    // ------------------------------------------------------------------------
+    // Offline song renderer. It uses the same NesApuPool note programming,
+    // channel allocation, and software volume envelope as live playback, then
+    // writes 16-bit stereo WAV bytes at 44.1 kHz.
+    // ------------------------------------------------------------------------
+
+    function offlineChannelFor(kind) {
+        if (NOISE_KINDS.includes(kind)) return "noise";
+        if (kind === "kick") return "kick";
+        if (TRIANGLE_KINDS.includes(kind)) return "triangle";
+        return "pulse";
+    }
+
+    function encodeStereoWav(samples, sampleRate) {
+        const frames = Math.max(1, Math.floor(samples.length / 2));
+        const bytes = new Uint8Array(44 + frames * 4);
+        const view = new DataView(bytes.buffer);
+        const text = (offset, value) => {
+            for (let i = 0; i < value.length; i += 1) bytes[offset + i] = value.charCodeAt(i);
+        };
+        text(0, "RIFF");
+        view.setUint32(4, bytes.length - 8, true);
+        text(8, "WAVE");
+        text(12, "fmt ");
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 2, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 4, true);
+        view.setUint16(32, 4, true);
+        view.setUint16(34, 16, true);
+        text(36, "data");
+        view.setUint32(40, frames * 4, true);
+        for (let i = 0; i < frames * 2; i += 1) {
+            const v = clamp(samples[i], -1, 1);
+            view.setInt16(44 + i * 2, v < 0 ? Math.round(v * 32768) : Math.round(v * 32767), true);
+        }
+        return bytes;
+    }
+
+    function renderSongWav(options = {}) {
+        const notes = Array.isArray(options.notes) ? options.notes : [];
+        const chipCount = 4;
+        const master = clamp(Number(options.master ?? 0.85), 0, 1);
+        const rate = OUTPUT_RATE;
+        const pool = Object.create(NesApuPool.prototype);
+        pool.cores = Array.from({ length: chipCount }, () => new NesApu());
+        pool.chipCount = chipCount;
+        pool.channelMasks = new Uint8Array(chipCount);
+        pool.voices = [];
+        pool.onStatus = () => {};
+        pool.onVoice = () => {};
+        pool.disabled = false;
+        pool.resetCores();
+
+        const events = [];
+        let maxEnd = 0;
+        for (const note of notes) {
+            if (!note) continue;
+            const at = Math.max(0, Number(note.at) || 0);
+            const duration = Math.max(0.045, Number(note.duration) || 0.22);
+            const kind = note.kind || "lead";
+            const channel = offlineChannelFor(kind);
+            const freq = clamp(Number(note.freq) || 440, 16, 16000);
+            const baseTone = Number(note.baseTone) || freq;
+            const pitchRatio = Number(note.pitchRatio);
+            const pitch = pitchRatio > 0 ? pitchRatio : freq / Math.max(1, baseTone);
+            const volume = clamp(Number(note.volume ?? 0.7), 0, 1);
+            const initialVolume = clamp(Math.round(volume * 15), 1, 15);
+            const event = {
+                trackId: note.trackId || "track",
+                soundId: note.soundId || "",
+                pitch,
+                params: { volume: 0 },
+                volume,
+                pan: Number(note.pan) || 0,
+                fx: null,
+            };
+            const entry = {
+                event,
+                recipe: { kind, tone: baseTone, duration },
+                kind,
+                channel,
+                at,
+                endAt: at + duration,
+                duration,
+                chip: -1,
+                slot: -1,
+                duty: 0,
+                initialVolume,
+            };
+            events.push(
+                { type: "note-on", at, note: entry },
+                { type: "note-off", at: at + duration, note: entry },
+            );
+            // Same software volume envelope as NesApuPool.queueTrigger.
+            if (channel !== "triangle" && channel !== "kick") {
+                const mid = Math.max(1, Math.round(initialVolume * 0.62));
+                const low = Math.max(1, Math.round(initialVolume * 0.32));
+                if (mid < initialVolume) {
+                    events.push({ type: "volume", at: at + duration * 0.55, note: entry, volume: mid });
+                }
+                if (low < mid) {
+                    events.push({ type: "volume", at: at + duration * 0.82, note: entry, volume: low });
+                }
+            }
+            maxEnd = Math.max(maxEnd, at + duration);
+        }
+        events.sort((a, b) => a.at - b.at);
+
+        const seconds = Math.max(Number(options.seconds) || 0, maxEnd + 0.2, 0.15);
+        const frames = Math.ceil(seconds * rate);
+        const mix = new Float32Array(frames * 2);
+        let cursor = 0;
+        let index = 0;
+        while (cursor < frames) {
+            while (index < events.length && Math.round(events[index].at * rate) <= cursor) {
+                pool.applyEvent(events[index]);
+                index += 1;
+            }
+            const nextFrame =
+                index < events.length
+                    ? Math.min(frames, Math.max(cursor + 1, Math.round(events[index].at * rate)))
+                    : frames;
+            const count = Math.max(1, nextFrame - cursor);
+            for (const core of pool.cores) {
+                const pcm = core.render(count);
+                for (let i = 0; i < pcm.length && i < count * 2; i += 1) {
+                    mix[cursor * 2 + i] += pcm[i];
+                }
+            }
+            cursor += count;
+        }
+        for (let i = 0; i < mix.length; i += 1) {
+            mix[i] = clamp(mix[i] * master, -1, 1);
+        }
+        const targetRate = clamp(Number(options.sampleRate) || rate, 8000, 96000);
+        const finalMix =
+            targetRate === rate
+                ? mix
+                : resampleStereo(mix, Math.max(1, Math.round((frames * targetRate) / rate)));
+        return encodeStereoWav(finalMix, targetRate);
+    }
+
     return {
         CPU_CLOCK,
         OUTPUT_RATE,
@@ -1302,5 +1446,6 @@
         pulsePeriodFor,
         trianglePeriodFor,
         buildKickDmcSample,
+        renderSongWav,
     };
 });

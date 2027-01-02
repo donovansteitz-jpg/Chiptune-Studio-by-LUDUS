@@ -165,6 +165,10 @@ if (process.versions && process.versions.electron) {
   const APP_NAME = "Chiptune Studio";
   const RELEASES_URL =
     "https://github.com/donovansteitz-jpg/Chiptune-Studio-by-LUDUS/releases/latest";
+  // `--smoke` starts the local server and hidden window, checks that the
+  // studio page and engine loaded, prints a marker, and exits. CI uses it to
+  // catch broken desktop packages before they reach a release.
+  const SMOKE_MODE = process.argv.includes("--smoke");
 
   app.setName(APP_NAME);
 
@@ -224,6 +228,64 @@ if (process.versions && process.versions.electron) {
       },
     ];
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  }
+
+  async function runSmokeCheck(baseUrl) {
+    let settled = false;
+    const finish = (code, message) => {
+      if (settled) return;
+      settled = true;
+      console.log(message);
+      if (staticServer) staticServer.server.close();
+      app.exit(code);
+    };
+    const timer = setTimeout(
+      () => finish(1, "CHIPTUNE_SMOKE_FAIL timeout"),
+      30000,
+    );
+    try {
+      const window = new BrowserWindow({
+        width: 1024,
+        height: 700,
+        show: false,
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          spellcheck: false,
+        },
+      });
+      window.webContents.once("did-fail-load", (_event, code, description) => {
+        clearTimeout(timer);
+        finish(1, `CHIPTUNE_SMOKE_FAIL load ${code} ${description}`);
+      });
+      window.webContents.once("did-finish-load", async () => {
+        try {
+          const result = await window.webContents.executeJavaScript(
+            `(() => ({
+              ready: document.readyState,
+              lab: Boolean(document.getElementById('btn-fm-lab')),
+              save: Boolean(document.getElementById('btn-save')),
+              retro: typeof window.RetroChips,
+              tracks: typeof state !== 'undefined' && Array.isArray(state.tracks) ? state.tracks.length : 0
+            }))()`,
+          );
+          clearTimeout(timer);
+          if (result && result.lab && result.save && result.retro === "object" && result.tracks > 0) {
+            finish(0, "CHIPTUNE_SMOKE_OK");
+          } else {
+            finish(1, `CHIPTUNE_SMOKE_FAIL check ${JSON.stringify(result)}`);
+          }
+        } catch (error) {
+          clearTimeout(timer);
+          finish(1, `CHIPTUNE_SMOKE_FAIL script ${error.message}`);
+        }
+      });
+      await window.loadURL(`${baseUrl}/studio/index.html`);
+    } catch (error) {
+      clearTimeout(timer);
+      finish(1, `CHIPTUNE_SMOKE_FAIL ${error.message}`);
+    }
   }
 
   function createWindow(baseUrl) {
@@ -297,6 +359,11 @@ if (process.versions && process.versions.electron) {
       try {
         staticServer = await startStaticServer(publicRoot(), DEFAULT_PORT);
       } catch (error) {
+        if (SMOKE_MODE) {
+          console.error(`CHIPTUNE_SMOKE_FAIL server ${error.message}`);
+          app.exit(1);
+          return;
+        }
         dialog.showErrorBox(
           APP_NAME,
           `The local studio server could not start.\n\n${error.message}`,
@@ -306,6 +373,10 @@ if (process.versions && process.versions.electron) {
       }
 
       const baseUrl = `http://${HOST}:${staticServer.port}`;
+      if (SMOKE_MODE) {
+        await runSmokeCheck(baseUrl);
+        return;
+      }
       createMenu();
       createWindow(baseUrl);
 

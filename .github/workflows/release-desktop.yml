@@ -7,11 +7,42 @@ on:
       - "artifacts/ghettochip-studio/desktop/**"
       - ".github/workflows/release-desktop.yml"
   workflow_dispatch:
+    inputs:
+      sign_macos:
+        description: "Build signed and notarized macOS DMG + zips (needs macOS signing secrets and a working macOS runner)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
+# A newer run of this workflow cancels an older run on the same ref, so a
+# stale run cannot overwrite release files or notes after a fixed run.
+concurrency:
+  group: release-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  signing-check:
+    name: Check signing secrets
+    runs-on: ubuntu-latest
+    outputs:
+      mac_signing: ${{ steps.check.outputs.mac_signing }}
+    steps:
+      - id: check
+        env:
+          REQUEST_SIGNED_MACOS: ${{ inputs.sign_macos }}
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ "$REQUEST_SIGNED_MACOS" = "true" ] && [ -n "$MAC_CSC_LINK" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "mac_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "mac_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: Build ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
@@ -39,6 +70,12 @@ jobs:
       - name: Build installers
         working-directory: artifacts/ghettochip-studio/desktop
         shell: bash
+        env:
+          # Optional Windows code signing. electron-builder signs the app and
+          # installer when these secrets are present and skips signing when
+          # they are empty, so unsigned local/CI builds keep working.
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
         run: |
           # Retry the whole build with a clean output folder on transient errors.
           for attempt in 1 2 3; do
@@ -53,6 +90,32 @@ jobs:
           done
           echo "Build failed after 3 attempts."
           exit 1
+
+      - name: Smoke test desktop app
+        if: matrix.platform == '--linux'
+        working-directory: artifacts/ghettochip-studio/desktop
+        shell: bash
+        run: |
+          # The smoke mode starts the local server and a hidden window, checks
+          # that the studio page and engine load, then exits 0 with a marker.
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq xvfb libgtk-3-0 libnss3 libgbm1 libxss1 libxtst6 || true
+            sudo apt-get install -y -qq libasound2t64 || sudo apt-get install -y -qq libasound2 || true
+          fi
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            echo "Skipping desktop smoke test: xvfb is unavailable."
+            exit 0
+          fi
+          SMOKE_BIN="$(find release -maxdepth 3 -type f -perm -111 ! -name '*.AppImage' -iname 'chiptune*' | head -n 1)"
+          if [ -n "$SMOKE_BIN" ]; then
+            echo "Smoke testing packaged binary: $SMOKE_BIN"
+            timeout 60s xvfb-run -a "$SMOKE_BIN" --smoke --no-sandbox 2>&1 | tee smoke.log
+          else
+            echo "No packaged binary found. Smoke testing the source with Electron."
+            timeout 60s xvfb-run -a npx electron . --smoke --no-sandbox 2>&1 | tee smoke.log
+          fi
+          grep -q "CHIPTUNE_SMOKE_OK" smoke.log
 
       - uses: actions/upload-artifact@v4
         with:
@@ -82,8 +145,9 @@ jobs:
         working-directory: artifacts/ghettochip-studio/desktop
         shell: bash
         run: |
-          # electron-builder can package macOS zip files on Linux without
-          # signing. This avoids depending on scarce macOS runners.
+          # electron-builder can package unsigned macOS zip files on Linux.
+          # This is the fallback while macOS runners or certificates are not
+          # available. See the optional build-macos-signed job below.
           for attempt in 1 2 3; do
             rm -rf release
             if npx electron-builder --mac zip --x64 --arm64 --publish never; then
@@ -102,6 +166,60 @@ jobs:
           name: desktop-macOS
           if-no-files-found: error
           path: |
+            artifacts/ghettochip-studio/desktop/release/*.zip
+            artifacts/ghettochip-studio/desktop/release/*.blockmap
+
+  build-macos-signed:
+    name: Build signed macOS DMG + zips (optional)
+    needs: signing-check
+    if: needs.signing-check.outputs.mac_signing == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install desktop dependencies
+        working-directory: artifacts/ghettochip-studio/desktop
+        run: npm install --no-audit --no-fund
+
+      - name: Enable macOS signing and notarization config
+        working-directory: artifacts/ghettochip-studio/desktop
+        env:
+          MAC_IDENTITY: ${{ secrets.MAC_IDENTITY }}
+        run: |
+          # package.json ships with mac.identity=null so Linux cross-builds
+          # stay unsigned. This job turns signing on only on a macOS runner.
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            delete pkg.build.mac.identity;
+            if (process.env.MAC_IDENTITY) pkg.build.mac.identity = process.env.MAC_IDENTITY;
+            pkg.build.mac.hardenedRuntime = true;
+            pkg.build.mac.notarize = true;
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          '
+
+      - name: Build signed and notarized macOS installers
+        working-directory: artifacts/ghettochip-studio/desktop
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "true"
+        run: npx electron-builder --mac dmg zip --x64 --arm64 --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macOS-signed
+          if-no-files-found: error
+          path: |
+            artifacts/ghettochip-studio/desktop/release/*.dmg
             artifacts/ghettochip-studio/desktop/release/*.zip
             artifacts/ghettochip-studio/desktop/release/*.blockmap
 
@@ -130,26 +248,29 @@ jobs:
           overwrite_files: true
           fail_on_unmatched_files: true
           body: |
-            Desktop build of Chiptune Studio for Windows, macOS and Linux.
+            Desktop build of Chiptune Studio for Windows, macOS, Linux and ChromeOS.
 
-            - New in 1.2.0: original YM2612 and YM2151 FM engine with LFO, timers and full operator envelopes.
-            - New in 1.2.0: all ten chip systems are included, with new NES 2A03, SN76489, AY-3-8910, POKEY, HuC6280 and SID 6581 cores.
-            - New in 1.2.0: VGM export now includes YM2612 DAC/PCM data blocks, loop points and GD3 title/author tags.
-            - New in 1.2.0: offline WAV export renders the whole song, and MIDI export writes chip expression (mod wheel, sustain, pitch bend).
-            - New in 1.2.0: FM Lab has operator solo/mute, live waveform, draggable envelopes, typed values, undo/redo, loudness-matched A/B, a clickable algorithm diagram, randomizer/morph, a personal patch bank and share links.
-            - New in 1.2.0: live Web MIDI input with MIDI learn and take recording.
-            - New in 1.2.0: Sample Lab for YM2612 DAC samples with pitch tracking, loop points, trim, normalize, waveform view and drag-and-drop loading.
-            - New in 1.2.0: FM automation lanes for feedback, algorithm, LFO depth, OP1 level and timer FX per step.
-            - New in 1.2.0: 16 chip-tagged presets, drag-and-drop `.fmjson` import with preview, and golden accuracy checks.
+            - New in 1.3.0: offline WAV export renders through the chip cores on all ten systems, and per-track WAV stems download as one aligned ZIP.
+            - New in 1.3.0: gzipped `.vgz` export, multi-block YM2612 DAC data, and an independent VGM decoder test with golden checks for every system.
+            - New in 1.3.0: installable offline web app (manifest and service worker), autosave with a restore banner after reload, and portable patch bank JSON files.
+            - New in 1.3.0: MIDI output sends notes, drums and clock sync; the studio can follow an external MIDI clock and transport.
+            - New in 1.3.0: automation adds OP2-OP4, pitch and pan lanes plus a draggable curve view.
+            - New in 1.3.0: fixed SNES S-DSP register map, release workflow checks, attached checksums and a Linux launch smoke test.
+            - Includes all 1.2.0 features: ten chip systems, FM Lab, Sample Lab, live MIDI input, and VGM/WAV/MIDI export.
             - Runs fully offline. No account or sign-in is needed to make music.
             - **Windows:** run the `.exe` installer. If SmartScreen warns, choose "More info" then "Run anyway".
             - **macOS:** unzip the archive for your Mac (x64 for Intel, arm64 for Apple Silicon) and drag Chiptune Studio to Applications. The app is not signed with an Apple certificate, so right-click the app and choose "Open" on first launch.
             - **Linux:** run the `.AppImage` (mark it executable first) or install the `.deb`.
+            - **ChromeOS:** open https://chiptune-studio.web.app/studio/ in Chrome and choose "Install Chiptune Studio" from the address bar or menu. On Chromebooks with the Linux container, the `.deb` also works.
+            - SHA-256 checksums for every release asset are attached as `SHA256SUMS.txt`.
           files: dist/*
 
   upload-macos:
     name: Add macOS files to release
-    needs: [release, build-macos]
+    needs: [release, build-macos, build-macos-signed]
+    # If the optional signed build succeeded, only the signed files are
+    # uploaded so the two jobs cannot overwrite each other's zip files.
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' && needs.build-macos.result == 'success' && needs.build-macos-signed.result != 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -165,3 +286,57 @@ jobs:
         run: |
           VERSION="$(node -p "require('./artifacts/ghettochip-studio/desktop/package.json').version")"
           gh release upload "chiptune-studio-v${VERSION}" dist/* --clobber
+
+  upload-macos-signed:
+    name: Add signed macOS files to release
+    needs: [release, build-macos-signed]
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' && needs.build-macos-signed.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-macOS-signed
+          path: dist
+
+      - name: Upload signed macOS files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./artifacts/ghettochip-studio/desktop/package.json').version")"
+          gh release upload "chiptune-studio-v${VERSION}" dist/* --clobber
+
+  checksums:
+    name: Attach SHA256SUMS
+    needs: [release, upload-macos, upload-macos-signed]
+    if: ${{ always() && !cancelled() && needs.release.result == 'success' && (needs.upload-macos.result == 'success' || needs.upload-macos-signed.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./artifacts/ghettochip-studio/desktop/package.json').version")"
+          mkdir -p dist
+          gh release download "chiptune-studio-v${VERSION}" --dir dist --clobber
+          rm -f dist/SHA256SUMS.txt
+
+      - name: Write SHA256SUMS.txt
+        run: |
+          cd dist
+          if [ -z "$(ls -A)" ]; then
+            echo "No release assets found." >&2
+            exit 1
+          fi
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./artifacts/ghettochip-studio/desktop/package.json').version")"
+          gh release upload "chiptune-studio-v${VERSION}" dist/SHA256SUMS.txt --clobber

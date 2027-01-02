@@ -1,0 +1,33 @@
+{
+    "id": "/studio/",
+    "name": "Chiptune Studio by LUDUS",
+    "short_name": "Chiptune Studio",
+    "description": "Make chiptune in your browser with ten classic chip systems, FM Lab, Sample Lab, live MIDI, and VGM/WAV/MIDI export.",
+    "start_url": "/studio/",
+    "scope": "/studio/",
+    "display": "standalone",
+    "orientation": "any",
+    "background_color": "#1a103c",
+    "theme_color": "#1a103c",
+    "categories": ["music", "entertainment"],
+    "icons": [
+        {
+            "src": "/studio/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/studio/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/studio/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}

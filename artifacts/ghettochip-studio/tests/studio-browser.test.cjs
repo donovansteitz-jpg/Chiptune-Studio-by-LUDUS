@@ -1,32 +1,45 @@
 // Real-browser smoke test for the studio.
 // Run: node tests/studio-browser.test.cjs
-// Needs Playwright (npm install playwright). Set PW_CHROMIUM_EXECUTABLE to use
+// Needs Playwright (npm install playwright). Set PLAYWRIGHT_BROWSER to
+// chromium (default), firefox, or webkit. Set PW_CHROMIUM_EXECUTABLE to use
 // an existing Chromium binary, or STUDIO_STATIC_ROOT to serve another folder.
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const zlib = require('zlib');
 
-let chromium;
+const BROWSER_NAME = (process.env.PLAYWRIGHT_BROWSER || 'chromium').toLowerCase();
+let engines;
 try {
-  ({ chromium } = require('playwright'));
+  engines = require('playwright');
 } catch (_error) {
   try {
-    ({ chromium } = require('playwright-core'));
+    engines = require('playwright-core');
   } catch (_error2) {
     console.error('studio-browser: install Playwright first (npm install playwright).');
     process.exit(2);
   }
 }
+const engine = engines[BROWSER_NAME];
+if (!engine || typeof engine.launch !== 'function') {
+  console.error(`studio-browser: unknown PLAYWRIGHT_BROWSER "${BROWSER_NAME}" (use chromium, firefox, or webkit).`);
+  process.exit(2);
+}
+// The deterministic fake MIDI input only runs in Chromium. Firefox and WebKit
+// do not expose Web MIDI, so the MIDI checks are skipped there.
+const USE_FAKE_MIDI = BROWSER_NAME === 'chromium';
 
 const STATIC_ROOT = path.resolve(
   process.env.STUDIO_STATIC_ROOT || path.join(__dirname, '..', 'public'),
 );
+const GOLDEN = JSON.parse(fs.readFileSync(path.join(__dirname, 'golden-systems.json'), 'utf8'));
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml',
   '.wasm': 'application/wasm',
   '.txt': 'text/plain; charset=utf-8',
@@ -138,29 +151,95 @@ function parseVgm(buf) {
   };
 }
 
+function parseStoredZip(buf) {
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i -= 1) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('ZIP has no end-of-central-directory record');
+  const count = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let n = 0; n < count; n += 1) {
+    if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('Bad ZIP central header');
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLength = buf.readUInt16LE(p + 28);
+    const extraLength = buf.readUInt16LE(p + 30);
+    const commentLength = buf.readUInt16LE(p + 32);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLength).toString('utf8');
+    if (buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('Bad ZIP local header');
+    const localNameLength = buf.readUInt16LE(localOffset + 26);
+    const localExtraLength = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    entries.push({ name, method, data: buf.subarray(dataStart, dataStart + size) });
+    p += 46 + nameLength + extraLength + commentLength;
+  }
+  return { entries };
+}
+
+function compareGoldenFingerprint(got, want) {
+  if (!want) return ['missing golden entry'];
+  const diffs = [];
+  if (got.sampleRate !== want.sampleRate) diffs.push('sampleRate');
+  if (got.channels !== want.channels) diffs.push('channels');
+  if (got.bits !== want.bits) diffs.push('bits');
+  const checkValue = (name, value, target, tolerance) => {
+    if (Math.abs(value - target) > Math.max(1e-4, Math.abs(target) * tolerance)) diffs.push(name);
+  };
+  checkValue('seconds', got.seconds, want.seconds, 0.01);
+  checkValue('peak', got.peak, want.peak, 0.06);
+  checkValue('rms', got.rms, want.rms, 0.06);
+  checkValue('zeroCrossRate', got.zeroCrossRate, want.zeroCrossRate, 0.08);
+  got.bands.forEach((value, index) => checkValue('band' + index, value, want.bands[index], 0.12));
+  return diffs;
+}
+
 async function run() {
   if (!fs.existsSync(path.join(STATIC_ROOT, 'studio/index.html'))) {
     throw new Error(`studio/index.html not found under ${STATIC_ROOT}`);
   }
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
-  const launchOptions = {
-    headless: true,
-    args: ['--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required'],
-  };
-  if (process.env.PW_CHROMIUM_EXECUTABLE) {
-    launchOptions.executablePath = process.env.PW_CHROMIUM_EXECUTABLE;
-  }
-  const browser = await chromium.launch(launchOptions);
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
-  await context.addInitScript(() => {
-    const fakeInput = {
-      id: 'fake-in-1', name: 'Fake Keys', manufacturer: 'Test', state: 'connected', onmidimessage: null,
+  const launchOptions = { headless: true };
+  if (BROWSER_NAME === 'chromium') {
+    launchOptions.args = ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--autoplay-policy=no-user-gesture-required'];
+    if (process.env.PW_CHROMIUM_EXECUTABLE) {
+      launchOptions.executablePath = process.env.PW_CHROMIUM_EXECUTABLE;
+    }
+  } else if (BROWSER_NAME === 'firefox') {
+    launchOptions.firefoxUserPrefs = {
+      'media.autoplay.default': 0,
+      'media.autoplay.blocking_policy': 0,
+      'media.autoplay.block-webaudio': false,
     };
-    const inputs = new Map([['fake-in-1', fakeInput]]);
-    window.__fakeMidi = { input: fakeInput };
-    navigator.requestMIDIAccess = async () => ({ inputs, onstatechange: null });
-  });
+  }
+  const browser = await engine.launch(launchOptions);
+  console.log(`studio-browser: testing with ${BROWSER_NAME}`);
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  if (USE_FAKE_MIDI) {
+    await context.addInitScript(() => {
+      const fakeInput = {
+        id: 'fake-in-1', name: 'Fake Keys', manufacturer: 'Test', state: 'connected', onmidimessage: null,
+      };
+      const inputs = new Map([['fake-in-1', fakeInput]]);
+      const fakeOutput = {
+        id: 'fake-out-1', name: 'Fake Synth', manufacturer: 'Test', state: 'connected', sent: [],
+        send(data, timestamp) { this.sent.push({ data: Array.from(data), ts: timestamp ?? null }); },
+      };
+      const outputs = new Map([['fake-out-1', fakeOutput]]);
+      window.__fakeMidi = { input: fakeInput, output: fakeOutput };
+      try {
+        Object.defineProperty(navigator, 'requestMIDIAccess', {
+          configurable: true,
+          value: async () => ({ inputs, outputs, onstatechange: null }),
+        });
+      } catch (_error) {
+        navigator.requestMIDIAccess = async () => ({ inputs, outputs, onstatechange: null });
+      }
+    });
+  }
   const errors = [];
   const attach = (page, label) => {
     page.on('pageerror', (error) => errors.push(`${label} pageerror: ${error.message}`));
@@ -177,6 +256,7 @@ async function run() {
     if (!condition) throw new Error(`FAILED: ${name}`);
   };
   const wavPath = path.join(os.tmpdir(), `ghettochip-browser-${process.pid}.wav`);
+  const bankPath = path.join(os.tmpdir(), `ghettochip-bank-${process.pid}.json`);
   fs.writeFileSync(wavPath, makeWav(330, 0.25));
 
   try {
@@ -194,9 +274,55 @@ async function run() {
     }));
     check('page boots with all modules', boot.retro === 'function' && boot.wav === 'function' && boot.dac === 'function' && boot.midi === 'function' && boot.presets >= 16 && boot.tracks >= 8);
 
+    const pwa = await page.evaluate(async () => {
+      const link = document.querySelector('link[rel="manifest"]');
+      const manifest = link ? await (await fetch(link.href)).json() : {};
+      let scope = '';
+      let entries = 0;
+      if ('serviceWorker' in navigator) {
+        const registration = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((_, reject) => setTimeout(() => reject(new Error('service worker timeout')), 10000)),
+        ]);
+        scope = registration.scope;
+        if (window.caches) {
+          const cache = await caches.open('chiptune-studio-shell-v2');
+          entries = (await cache.keys()).length;
+        }
+      }
+      return {
+        name: manifest.name || '', display: manifest.display || '',
+        icons: manifest.icons?.length || 0, scope, entries,
+      };
+    });
+    check('PWA manifest, install icons and offline cache are active',
+      /Chiptune Studio/i.test(pwa.name) && pwa.display === 'standalone' && pwa.icons >= 2 &&
+      pwa.scope.endsWith('/studio/') && pwa.entries >= 10);
+
     // ---------- FM Lab with native inputs ----------
     await page.click('#btn-fm-lab');
     await page.waitForSelector('#fm-lab-modal.open');
+    const unsupported = await page.evaluate(() => {
+      const original = navigator.requestMIDIAccess;
+      let hid = false;
+      try {
+        Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: undefined });
+        hid = true;
+      } catch (_error) { /* ignore */ }
+      fmLabSyncMidiAvailability();
+      const result = {
+        hid,
+        disabled: document.getElementById('fm-lab-midi-enable').disabled,
+        text: document.getElementById('fm-lab-midi-status').textContent,
+      };
+      try {
+        Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: original });
+      } catch (_error) { /* ignore */ }
+      fmLabSyncMidiAvailability();
+      return result;
+    });
+    check('Web MIDI missing shows a clear message',
+      !unsupported.hid || (unsupported.disabled && /WEB MIDI NOT SUPPORTED HERE/.test(unsupported.text)));
     const labCounts = await page.evaluate(() => ({
       ops: document.querySelectorAll('#fm-lab-ops .fm-lab-op').length,
       ranges: document.querySelectorAll('#fm-lab-ops input[type="range"]').length,
@@ -296,50 +422,147 @@ async function run() {
       option: !!document.querySelector('#fm-lab-preset option[value^="user:"]'),
     }));
     check('user bank saves a native-named patch', saved.bank === 1 && saved.option && saved.presetId.startsWith('user:'));
+    const [bankDownload] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10000 }),
+      page.click('#fm-lab-export-bank'),
+    ]);
+    await bankDownload.saveAs(bankPath);
+    const bankData = JSON.parse(fs.readFileSync(bankPath, 'utf8'));
+    check('patch bank exports a JSON file',
+      bankDownload.suggestedFilename().endsWith('.json') && bankData.format === 'ghettochip-fm-bank' &&
+      bankData.patches?.length === 1 && bankData.patches[0].name === 'CI Bank Patch');
     await page.click('#fm-lab-delete-bank');
     await page.waitForTimeout(50);
     check('user bank deletes the saved patch', await page.evaluate(() => fmLabReadBank().length === 0));
-
-    await page.click('#fm-lab-midi-enable');
-    await page.waitForTimeout(120);
-    const midiState = await page.evaluate(() => ({
-      label: document.getElementById('fm-lab-midi-enable').textContent.trim(),
-      attached: typeof window.__fakeMidi.input.onmidimessage === 'function',
-    }));
-    check('live MIDI enable attaches fake input', midiState.label.includes('ON') && midiState.attached);
-    await page.locator('#fm-lab-ops .fm-lab-op[data-op="0"] .fm-lab-learn').first().click();
-    const learnPending = await page.evaluate(() => fmLab.midiLearn?.label || '');
-    check('MIDI learn arms a control', learnPending === 'OP1 MUL');
-    await page.evaluate(() => {
-      const input = window.__fakeMidi.input;
-      input.onmidimessage({ data: [0xb0, 74, 127], target: input });
-    });
-    check('MIDI learn binds the incoming CC',
-      await page.evaluate(() => fmLab.midiBindings['74']?.target?.label === 'OP1 MUL'));
-    await page.click('#fm-lab-midi-record');
-    await page.evaluate(() => {
-      const input = window.__fakeMidi.input;
-      input.onmidimessage({ data: [0xb0, 1, 64], target: input });
-      input.onmidimessage({ data: [0xe0, 0, 0x60], target: input });
-      input.onmidimessage({ data: [0x90, 69, 100], target: input });
-    });
-    await page.waitForTimeout(240);
-    await page.evaluate(() => {
-      const input = window.__fakeMidi.input;
-      input.onmidimessage({ data: [0x80, 69, 0], target: input });
-    });
+    await page.locator('#fm-lab-bank-upload').setInputFiles(bankPath);
+    await page.waitForFunction(() => fmLabReadBank().length === 1, null, { timeout: 5000 });
+    check('patch bank imports from a JSON file',
+      await page.evaluate(() => fmLabReadBank().length === 1 && fmLabReadBank()[0].name === 'CI Bank Patch'));
+    await page.click('#fm-lab-delete-bank');
     await page.waitForTimeout(50);
-    const take = await page.evaluate(() => {
-      const events = state.midiEvents?.[currentPattern]?.[fmLab.trackId] || [];
-      return events[0] ? {
-        note: events[0].note, vel: events[0].velocity,
-        mod: Number((events[0].modulation || 0).toFixed(2)),
-        bend: Math.round(events[0].bendCents || 0),
-      } : null;
-    });
-    check('live MIDI take records note, mod wheel, and pitch bend',
-      take && take.note === 69 && take.vel === 100 && Math.abs(take.mod - 0.5) < 0.03 && take.bend === 100);
-    await page.click('#fm-lab-midi-record');
+
+    if (USE_FAKE_MIDI) {
+      await page.click('#fm-lab-midi-enable');
+      await page.waitForTimeout(120);
+      const midiState = await page.evaluate(() => ({
+        label: document.getElementById('fm-lab-midi-enable').textContent.trim(),
+        attached: typeof window.__fakeMidi.input.onmidimessage === 'function',
+      }));
+      check('live MIDI enable attaches fake input', midiState.label.includes('ON') && midiState.attached);
+      await page.locator('#fm-lab-ops .fm-lab-op[data-op="0"] .fm-lab-learn').first().click();
+      const learnPending = await page.evaluate(() => fmLab.midiLearn?.label || '');
+      check('MIDI learn arms a control', learnPending === 'OP1 MUL');
+      await page.evaluate(() => {
+        const input = window.__fakeMidi.input;
+        input.onmidimessage({ data: [0xb0, 74, 127], target: input });
+      });
+      check('MIDI learn binds the incoming CC',
+        await page.evaluate(() => fmLab.midiBindings['74']?.target?.label === 'OP1 MUL'));
+      await page.click('#fm-lab-midi-record');
+      await page.evaluate(() => {
+        const input = window.__fakeMidi.input;
+        input.onmidimessage({ data: [0xb0, 1, 64], target: input });
+        input.onmidimessage({ data: [0xe0, 0, 0x60], target: input });
+        input.onmidimessage({ data: [0x90, 69, 100], target: input });
+      });
+      await page.waitForTimeout(240);
+      await page.evaluate(() => {
+        const input = window.__fakeMidi.input;
+        input.onmidimessage({ data: [0x80, 69, 0], target: input });
+      });
+      await page.waitForTimeout(50);
+      const take = await page.evaluate(() => {
+        const events = state.midiEvents?.[currentPattern]?.[fmLab.trackId] || [];
+        return events[0] ? {
+          note: events[0].note, vel: events[0].velocity,
+          mod: Number((events[0].modulation || 0).toFixed(2)),
+          bend: Math.round(events[0].bendCents || 0),
+        } : null;
+      });
+      check('live MIDI take records note, mod wheel, and pitch bend',
+        take && take.note === 69 && take.vel === 100 && Math.abs(take.mod - 0.5) < 0.03 && take.bend === 100);
+      await page.click('#fm-lab-midi-record');
+
+      await page.selectOption('#fm-lab-midi-output', 'fake-out-1');
+      const outputReady = await page.evaluate(() => ({
+        selected: fmLab.midiOutputId,
+        ready: !!fmLab.midiOutput,
+        label: document.getElementById('fm-lab-midi-clock-status').textContent,
+      }));
+      check('MIDI output selects a device', outputReady.selected === 'fake-out-1' && outputReady.ready && /MIDI OUT READY/.test(outputReady.label));
+      await page.evaluate(() => {
+        window.__fakeMidi.output.sent.length = 0;
+        const lead = state.tracks.find((t) => t.id === 'lead');
+        const kick = state.tracks.find((t) => t.id === 'kick');
+        midiOutTrigger(lead, 0, 1, { durationSeconds: 0.1 });
+        midiOutTrigger(kick, 0, 1, { durationSeconds: 0.1 });
+      });
+      const outMessages = await page.evaluate(() => window.__fakeMidi.output.sent.map((m) => m.data));
+      const noteOns = outMessages.filter((d) => (d[0] & 0xf0) === 0x90);
+      const noteOffs = outMessages.filter((d) => (d[0] & 0xf0) === 0x80);
+      check('MIDI output sends note on/off with drums on channel 10',
+        noteOns.length === 2 && noteOffs.length === 2 &&
+        outMessages.some((d) => (d[0] & 0x0f) === 9) &&
+        noteOns.every((d) => d[1] >= 0 && d[1] <= 127 && d[2] > 0));
+
+      await page.click('#fm-lab-clock-out');
+      await page.evaluate(() => {
+        window.__fakeMidi.output.sent.length = 0;
+        togglePlay();
+      });
+      await page.waitForTimeout(180);
+      const clockOn = await page.evaluate(() => ({
+        playing: isPlaying,
+        sent: window.__fakeMidi.output.sent.map((m) => m.data[0]),
+      }));
+      await page.evaluate(() => togglePlay());
+      await page.waitForTimeout(80);
+      const clockOff = await page.evaluate(() => window.__fakeMidi.output.sent.map((m) => m.data[0]));
+      check('MIDI clock out sends start, clock ticks and stop',
+        clockOn.playing && clockOn.sent.includes(0xfa) &&
+        clockOn.sent.filter((s) => s === 0xf8).length >= 2 && clockOff.includes(0xfc));
+      await page.click('#fm-lab-clock-out');
+
+      const bpmBeforeFollow = await page.evaluate(() => state.bpm);
+      await page.click('#fm-lab-clock-in');
+      const followTempo = await page.evaluate(async () => {
+        const input = window.__fakeMidi.input;
+        for (let i = 0; i < 7; i += 1) {
+          input.onmidimessage({ data: [0xf8], target: input });
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return {
+          bpm: state.bpm,
+          label: document.getElementById('fm-lab-midi-clock-status').textContent,
+        };
+      });
+      check('follow clock sets the tempo from incoming pulses',
+        followTempo.bpm > 40 && followTempo.bpm < 240 && followTempo.bpm !== bpmBeforeFollow &&
+        /FOLLOWING MIDI CLOCK/.test(followTempo.label));
+      const followTransport = await page.evaluate(async () => {
+        const input = window.__fakeMidi.input;
+        input.onmidimessage({ data: [0xfa], target: input });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const started = isPlaying;
+        input.onmidimessage({ data: [0xfc], target: input });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return { started, stopped: !isPlaying };
+      });
+      check('follow clock starts and stops playback from transport messages',
+        followTransport.started && followTransport.stopped);
+      await page.click('#fm-lab-clock-in');
+    } else {
+      const midiPanel = await page.evaluate(() => ({
+        button: !!document.getElementById('fm-lab-midi-enable'),
+        hasWebMidi: typeof navigator.requestMIDIAccess === 'function',
+        message: document.getElementById('fm-lab-midi-status')?.textContent || '',
+        disabled: !!document.getElementById('fm-lab-midi-enable')?.disabled,
+      }));
+      check('FM Lab MIDI panel renders in this browser', midiPanel.button);
+      check('Web MIDI availability is clearly reported',
+        midiPanel.hasWebMidi || (midiPanel.disabled && /WEB MIDI NOT SUPPORTED HERE/.test(midiPanel.message)));
+      console.log(`skip - live Web MIDI checks (${BROWSER_NAME}; has Web MIDI: ${midiPanel.hasWebMidi})`);
+    }
 
     await page.click('#fm-lab-share');
     await page.waitForTimeout(60);
@@ -429,9 +652,11 @@ async function run() {
       rows: document.querySelectorAll('#auto-lanes .auto-lane-row').length,
       cells: document.querySelectorAll('#auto-lanes .auto-cell').length,
       labeled: Array.from(document.querySelectorAll('#auto-lanes .auto-cell')).filter((el) => el.getAttribute('aria-label')).length,
+      lanes: Array.from(document.querySelectorAll('#auto-curve-lane option')).map((el) => el.value),
     }));
-    check('automation modal renders 5 lanes with labeled step buttons',
-      autoCounts.rows === 5 && autoCounts.cells === 160 && autoCounts.labeled === 160);
+    check('automation modal renders all ten lanes with labeled step buttons',
+      autoCounts.rows === 10 && autoCounts.cells === 320 && autoCounts.labeled === autoCounts.cells &&
+      ['feedback', 'alg', 'lfo', 'op1', 'op2', 'op3', 'op4', 'pitch', 'pan', 'timer'].every((lane) => autoCounts.lanes.includes(lane)));
     const cellSel = (lane, step) => `.auto-cell[data-auto-lane="${lane}"][data-auto-step="${step}"]`;
     await page.click(cellSel('feedback', 0));
     await page.click(cellSel('feedback', 0));
@@ -444,6 +669,32 @@ async function run() {
     const autoStore = await page.evaluate(() => ({ ...state.patternAutomation[0].bass }));
     check('automation step clicks cycle values and right-click clears',
       autoStore.feedback[0] === 2 && autoStore.timer[0] === 'timer-arpeggio' && autoStore.op1[0] === 0.25 && autoStore.op1[1] === null);
+    await page.click('#auto-view-toggle');
+    await page.selectOption('#auto-curve-lane', 'pitch');
+    await page.waitForTimeout(60);
+    const curveInfo = await page.evaluate(() => {
+      const canvas = document.getElementById('auto-curve');
+      const lanes = document.getElementById('auto-lanes');
+      const rect = canvas.getBoundingClientRect();
+      return {
+        visible: !canvas.hidden && lanes.hidden,
+        left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+      };
+    });
+    await page.mouse.move(curveInfo.left + curveInfo.width * 0.05, curveInfo.top + curveInfo.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(curveInfo.left + curveInfo.width * 0.05, curveInfo.top + curveInfo.height * 0.45, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    const curveStore = await page.evaluate(() => ({
+      pitch: [...state.patternAutomation[0].bass.pitch],
+      status: document.getElementById('auto-status').textContent,
+      viewLabel: document.getElementById('auto-view-toggle').textContent,
+    }));
+    check('automation curve view drags a pitch point',
+      curveInfo.visible && curveInfo.width > 100 && curveInfo.height > 50 &&
+      curveStore.pitch.some((value) => value != null) && /PITCH/.test(curveStore.status) && /GRID VIEW/.test(curveStore.viewLabel));
+    await page.click('#auto-view-toggle');
     await page.click('#btn-close-auto');
 
     // ---------- exports ----------
@@ -511,6 +762,85 @@ async function run() {
       wav.name.endsWith('.wav') && wav.buf.subarray(0, 4).toString() === 'RIFF' &&
       wav.buf.subarray(8, 12).toString() === 'WAVE' && wav.buf.readUInt32LE(24) === 44100 &&
       wav.buf.readUInt16LE(34) === 16 && wav.buf.length > 100000);
+    const wavStatus = await page.evaluate(() => document.getElementById('workflow-status').textContent);
+    check('WAV export renders through the active chip core',
+      /WAV EXPORTED/.test(wavStatus) && /CHIP RENDER/.test(wavStatus) && !/LIGHTWEIGHT/.test(wavStatus));
+
+    const vgz = await download('#btn-export-vgz');
+    let vgzOk = vgz.name.endsWith('.vgz') && vgz.buf[0] === 0x1f && vgz.buf[1] === 0x8b;
+    if (vgzOk) {
+      try {
+        const raw = zlib.gunzipSync(vgz.buf);
+        const packed = parseVgm(raw);
+        vgzOk = raw.subarray(0, 4).toString() === 'Vgm ' && packed.gd3?.title === 'Browser CI Song' &&
+          packed.totalSamples === vgmInfo.totalSamples && packed.loopSamples === vgmInfo.loopSamples;
+      } catch (_error) {
+        vgzOk = false;
+      }
+    }
+    check('.vgz download is gzip-compressed VGM for the same song', vgzOk);
+
+    const stems = await download('#btn-export-stems');
+    let zip = null;
+    try { zip = parseStoredZip(stems.buf); } catch (_error) { /* handled below */ }
+    check('WAV stems download is a ZIP of aligned stereo WAVs',
+      stems.name.endsWith('.zip') && zip && zip.entries.length >= 2 &&
+      zip.entries.every((entry) => entry.method === 0 && entry.name.endsWith('.wav') &&
+        entry.data.subarray(0, 4).toString() === 'RIFF' && entry.data.subarray(8, 12).toString() === 'WAVE' &&
+        entry.data.readUInt32LE(24) === 44100 && entry.data.readUInt16LE(34) === 16) &&
+      new Set(zip.entries.map((entry) => entry.data.length)).size === 1);
+
+    const systemsCheck = await page.evaluate(async (golden) => {
+      const ids = ['snes_sdsp', 'nes_2a03', 'gb_dmg', ...window.RetroChips.SUPPORTED];
+      const modes = {};
+      for (const id of ids) {
+        const result = await renderSongWavForSystem(
+          [{ at: 0, duration: 0.1, kind: 'lead', freq: 440, soundId: 'lead', trackId: 'lead', baseTone: 440, pitchRatio: 1, volume: 0.7, pan: 0 }],
+          0.1,
+          id,
+        );
+        modes[id] = { mode: result.mode, bytes: result.bytes.length };
+      }
+      const snesBytes = await window.SnesOfflineWav.renderSongWav(golden.song.notes, golden.song.seconds, {
+        tracks: golden.song.tracks.map((id) => ({ id })),
+        spc: { master: 0.85, echo: 0.2, adsr: 4 },
+      });
+      const view = new DataView(snesBytes.buffer, snesBytes.byteOffset, snesBytes.byteLength);
+      const frames = (snesBytes.length - 44) / 4;
+      const mono = new Float32Array(frames);
+      let peak = 0, sum = 0, crossings = 0;
+      for (let i = 0; i < frames; i += 1) {
+        const l = view.getInt16(44 + i * 4, true) / 32768;
+        const r = view.getInt16(46 + i * 4, true) / 32768;
+        const m = (l + r) / 2;
+        mono[i] = m;
+        peak = Math.max(peak, Math.abs(l), Math.abs(r));
+        sum += m * m;
+        if (i > 0 && ((mono[i - 1] <= 0 && m > 0) || (mono[i - 1] >= 0 && m < 0))) crossings += 1;
+      }
+      const bands = [55, 110, 220, 440, 880, 1760, 3520, 7040].map((freq) => {
+        const n = mono.length;
+        const k = Math.round((n * freq) / 44100);
+        const w = (2 * Math.PI * k) / n;
+        const c = 2 * Math.cos(w);
+        let s1 = 0, s2 = 0;
+        for (let i = 0; i < n; i += 1) { const s0 = mono[i] + c * s1 - s2; s2 = s1; s1 = s0; }
+        return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) / n;
+      });
+      return {
+        modes,
+        snes: {
+          sampleRate: view.getUint32(24, true), channels: view.getUint16(22, true), bits: view.getUint16(34, true),
+          seconds: frames / 44100, peak, rms: Math.sqrt(sum / Math.max(1, frames)),
+          zeroCrossRate: crossings / (frames / 44100), bands,
+        },
+      };
+    }, GOLDEN);
+    check('WAV export dispatches to chip cores for all ten systems',
+      Object.keys(systemsCheck.modes).length === 10 &&
+      Object.values(systemsCheck.modes).every((item) => item.mode === 'CHIP RENDER' && item.bytes > 1000));
+    const snesDiffs = compareGoldenFingerprint(systemsCheck.snes, GOLDEN.systems.snes_sdsp);
+    check('browser S-DSP WAV matches the golden fingerprint', snesDiffs.length === 0);
 
     const midi = await download('#btn-export-midi');
     check('MIDI download has SMF header and non-empty tracks', midi.name.endsWith('.mid') && midi.buf.subarray(0, 4).toString() === 'MThd' && midi.buf.length > 100);
@@ -530,6 +860,27 @@ async function run() {
       parsedMidi.names.some((n) => /^KICK:9$/.test(n)));
     await page.click('#btn-close-settings');
 
+    // ---------- autosave + recovery ----------
+    const autosaveTitle = 'Autosave Browser Check';
+    const autosaveStored = await page.evaluate((title) => {
+      state.meta = { ...(state.meta || {}), title };
+      runAutosave(true);
+      const saved = JSON.parse(localStorage.getItem('ghettochip_studio_autosave_v1') || 'null');
+      return saved?.project?.meta?.title || '';
+    }, autosaveTitle);
+    check('autosave writes the project to browser storage', autosaveStored === autosaveTitle);
+    await page.reload({ waitUntil: 'load', timeout: 30000 });
+    await page.waitForSelector('#btn-fm-lab');
+    const bannerState = await page.evaluate(() => ({
+      open: document.getElementById('autosave-banner').classList.contains('open'),
+      text: document.getElementById('autosave-banner-text').textContent,
+    }));
+    check('recovery banner appears after reload', bannerState.open && /SAVED/.test(bannerState.text));
+    await page.evaluate(() => document.getElementById('autosave-restore').click());
+    await page.waitForFunction((title) => state.meta?.title === title, autosaveTitle, { timeout: 5000 });
+    check('RESTORE brings back the autosaved project',
+      await page.evaluate((title) => state.meta?.title === title && !document.getElementById('autosave-banner').classList.contains('open'), autosaveTitle));
+
     // ---------- keyboard access + mobile layout ----------
     await page.click('#btn-fm-lab');
     await page.waitForSelector('#fm-lab-modal.open');
@@ -548,6 +899,14 @@ async function run() {
     await mobile.setViewportSize({ width: 390, height: 844 });
     await mobile.goto(`${base}/studio/`, { waitUntil: 'load', timeout: 30000 });
     await mobile.waitForSelector('#btn-fm-lab');
+    await mobile.waitForTimeout(200);
+    const mobileBanner = await mobile.evaluate(() => {
+      const banner = document.getElementById('autosave-banner');
+      const open = banner.classList.contains('open');
+      if (open) document.getElementById('autosave-dismiss').click();
+      return { open, dismissed: !banner.classList.contains('open') };
+    });
+    check('autosave recovery banner can be dismissed', !mobileBanner.open || mobileBanner.dismissed);
     await mobile.click('#btn-fm-lab');
     await mobile.waitForSelector('#fm-lab-modal.open');
     const mobileFit = await mobile.evaluate(() => {
@@ -574,6 +933,7 @@ async function run() {
     console.log(`studio-browser: ${checks.length} checks passed`);
   } finally {
     try { fs.unlinkSync(wavPath); } catch (_error) { /* ignore */ }
+    try { fs.unlinkSync(bankPath); } catch (_error) { /* ignore */ }
     await browser.close();
     server.close();
   }
