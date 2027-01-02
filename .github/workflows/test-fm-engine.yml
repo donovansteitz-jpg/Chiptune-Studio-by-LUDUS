@@ -42,7 +42,10 @@ jobs:
 
   studio-browser:
     name: Studio browser checks (${{ matrix.browser }})
-    runs-on: ubuntu-latest
+    # Pin to Ubuntu 24.04 so Playwright 1.49.1 can install WebKit packages
+    # (ubuntu-latest is 26.04 and no longer has libicu74 or libvpx9).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
